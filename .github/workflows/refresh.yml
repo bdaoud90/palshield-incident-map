@@ -5,6 +5,11 @@ on:
     # Daily at 06:00 UTC (matches ACLED's typical Monday/Thursday release cadence + buffer)
     - cron: '0 6 * * *'
   workflow_dispatch:  # allow manual trigger from the Actions tab
+    inputs:
+      profile:
+        description: 'Only print aggregate counts of the ACLED columns (writes and commits nothing)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # required so the bot can commit the new incidents.json
@@ -28,9 +33,10 @@ jobs:
         env:
           ACLED_EMAIL:    ${{ secrets.ACLED_EMAIL }}
           ACLED_PASSWORD: ${{ secrets.ACLED_PASSWORD }}
-        run: python refresh.py
+        run: python refresh.py ${{ inputs.profile && '--profile' || '' }}
 
       - name: Commit and push if changed
+        if: ${{ !inputs.profile }}
         run: |
           git config user.name  "palshield-bot"
           git config user.email "bot@palshield.org"
