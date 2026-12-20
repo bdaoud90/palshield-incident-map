@@ -270,7 +270,9 @@
       if (a >= 0 && b >= 0) S.period = [Math.min(a, b), Math.max(a, b)];
     }
     var perp = h.get('perp');
-    if (perp !== null) S.perps = new Set(perp.split(',').map(Number).filter(function (i) { return i >= 0 && i < D.perpetrators.length; }));
+    // An empty value means every perpetrator was cleared; ''.split(',') would read as [0].
+    if (perp !== null) S.perps = new Set(perp.split(',').filter(function (x) { return x !== ''; }).map(Number)
+      .filter(function (i) { return Number.isInteger(i) && i >= 0 && i < D.perpetrators.length; }));
     var gov = h.get('gov');
     if (gov !== null) S.govs = new Set(gov.split('|').map(function (g) { return D.governorates.indexOf(g); }).filter(function (i) { return i >= 0; }));
     var src = h.get('src');
@@ -397,6 +399,7 @@
     renderTable();
     renderBreakdown();
     renderWatch();
+    refreshLocalityCard();
     if (!first) writeHash();
   }
 
@@ -911,6 +914,20 @@
     if (!map.hasLayer(locLayer)) locLayer.addTo(map);
   }
 
+  // One locality's aggregate under the current filters; an empty entry if
+  // nothing matches, so its card can say so instead of showing stale counts.
+  function localityEntry(base) {
+    var e = aggregateLocalities(V.filtered.filter(function (r) { return r._key === base.key; }))[0];
+    return e || { key: base.key, l: base.l, g: base.g, lat: base.lat, lng: base.lng, n: 0, settlers: 0, fat: 0, last: '', approx: base.approx, harm: new Array(HARM.length).fill(0) };
+  }
+
+  // The open locality card is rebuilt whenever the filters change.
+  var locPopup = null;
+  function refreshLocalityCard() {
+    if (!locPopup || !map || !map.hasLayer(locPopup)) { locPopup = null; return; }
+    locPopup.setContent(localityCard(localityEntry(locPopup._loc)));
+  }
+
   // Counts for one locality across the watchlist windows, under the current filters.
   function localityTrend(key) {
     var w = V.watchByKey && V.watchByKey.get(key);
@@ -921,8 +938,10 @@
     opts = opts || {};
     var ll = [e.lat, e.lng];
     var show = function () {
-      L.popup({ maxWidth: 340, minWidth: 260, autoPanPadding: [24, 24], className: 'rec-popup' })
-        .setLatLng(ll).setContent(localityCard(e)).openOn(map);
+      locPopup = L.popup({ maxWidth: 340, minWidth: 260, autoPanPadding: [24, 24], className: 'rec-popup' })
+        .setLatLng(ll).setContent(localityCard(e));
+      locPopup._loc = { key: e.key, l: e.l, g: e.g, lat: e.lat, lng: e.lng, approx: e.approx };
+      locPopup.openOn(map);
     };
     if (opts.fly) {
       var z = Math.max(map.getZoom(), 12);
@@ -946,7 +965,7 @@
       fact('Latest record', e.last ? fmtDate(e.last) : '—');
       wrap.appendChild(facts);
     } else {
-      wrap.appendChild(el('p', 'loc-card__note', 'No records for this locality in the selected period.'));
+      wrap.appendChild(el('p', 'loc-card__note', 'No records for this locality under the current filters.'));
     }
 
     if (HARM.length) {
@@ -1528,9 +1547,8 @@
     b.setAttribute('aria-label', 'Show ' + e.l + ' on the map');
     b.addEventListener('click', function () {
       if (S.mode !== 'localities') { S.mode = 'localities'; setModeButtons(); renderLegend(); renderMapLayer(); writeHash(); }
-      var loc = aggregateLocalities(V.filtered.filter(function (r) { return r._key === e.key; }))[0];
       $('.map-panel').scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
-      openLocality(loc || { key: e.key, l: e.l, g: e.g, lat: e.lat, lng: e.lng, n: 0, settlers: 0, fat: 0, last: '', approx: e.approx, harm: new Array(HARM.length).fill(0) }, { fly: true });
+      openLocality(localityEntry(e), { fly: true });
     });
     th.appendChild(b); tr.appendChild(th);
 
