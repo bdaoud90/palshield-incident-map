@@ -12,8 +12,8 @@
 <link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="vendor/leaflet.markercluster/MarkerCluster.css">
-<link rel="stylesheet" href="assets/tokens.css?v=3">
-<link rel="stylesheet" href="assets/app.css?v=3">
+<link rel="stylesheet" href="assets/tokens.css?v=4">
+<link rel="stylesheet" href="assets/app.css?v=4">
 <script>
   // Theme and embed flags are read before first paint so the page never flashes the wrong mode.
   (function () {
@@ -105,6 +105,14 @@
         <div class="pop" id="pop-perp" role="dialog" aria-label="Filter by perpetrator" hidden></div>
       </div>
 
+      <div class="fpop" data-facet="harm">
+        <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-harm" aria-haspopup="dialog">
+          <span class="fbtn__k">Harm type</span><span class="fbtn__v" data-value>All</span>
+          <svg class="icon fbtn__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="pop pop--harm" id="pop-harm" role="dialog" aria-label="Filter by harm type" hidden></div>
+      </div>
+
       <div class="fpop" data-facet="gov">
         <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-gov" aria-haspopup="dialog">
           <span class="fbtn__k">Governorate</span><span class="fbtn__v" data-value>All</span>
@@ -150,7 +158,8 @@
         <span class="ps-panel__meta" id="map-meta">&nbsp;</span>
       </div>
       <div class="ps-seg" id="map-mode" role="group" aria-label="Map display">
-        <button type="button" class="ps-seg__btn is-active" data-mode="density" aria-pressed="true">Density</button>
+        <button type="button" class="ps-seg__btn is-active" data-mode="localities" aria-pressed="true">Localities</button>
+        <button type="button" class="ps-seg__btn" data-mode="density" aria-pressed="false">Density</button>
         <button type="button" class="ps-seg__btn" data-mode="points" aria-pressed="false">Points</button>
       </div>
     </div>
@@ -178,6 +187,7 @@
               <option value="new">Newest first</option>
               <option value="old">Oldest first</option>
               <option value="fatal">Most fatalities</option>
+              <option value="added">Recently added</option>
             </select>
           </div>
         </div>
@@ -187,6 +197,43 @@
         </div>
       </section>
     </div>
+  </section>
+
+  <!-- WATCHLIST -->
+  <section class="ps-panel watch" id="watch" aria-labelledby="watch-title">
+    <div class="ps-panel__head">
+      <div class="ps-panel__titles">
+        <h2 class="ps-panel__title" id="watch-title">Localities to watch</h2>
+        <span class="ps-panel__meta" id="watch-meta">&nbsp;</span>
+      </div>
+      <div class="ps-seg" id="watch-sort" role="group" aria-label="Rank localities by">
+        <button type="button" class="ps-seg__btn is-active" data-sort="count" aria-pressed="true">Most records</button>
+        <button type="button" class="ps-seg__btn" data-sort="rise" aria-pressed="false">Largest rise</button>
+        <button type="button" class="ps-seg__btn" data-sort="new" aria-pressed="false">None in prior year</button>
+      </div>
+    </div>
+    <p class="watch__dek">Records in the last 90 complete days, compared with the 90 days before. The most recent four weeks are left out because sources are still reporting them. The list follows every filter above except the period. <span id="watch-count"></span></p>
+    <div class="table-view__scroll">
+      <table class="data-table watch__table">
+        <caption class="visually-hidden">Localities ranked by recorded incidents in the last 90 complete days</caption>
+        <thead>
+          <tr>
+            <th scope="col">Locality</th>
+            <th scope="col" class="is-num">Last 90 days</th>
+            <th scope="col" class="is-num">90 days before</th>
+            <th scope="col" class="is-num">Change</th>
+            <th scope="col" class="is-num">By settlers</th>
+            <th scope="col" id="watch-harm-col">Most frequent harm</th>
+            <th scope="col">Latest record</th>
+          </tr>
+        </thead>
+        <tbody id="watch-body"></tbody>
+      </table>
+    </div>
+    <div class="watch__more">
+      <button type="button" class="ps-btn ps-btn--secondary" id="watch-more" hidden>Show more</button>
+    </div>
+    <p class="hint watch__hint">Counts are records, not people harmed. A jump from zero can come from a source naming a place differently or from a new documentation effort in the area, so check the records before acting on a single change.</p>
   </section>
 
   <!-- TREND -->
@@ -213,7 +260,7 @@
   <section class="ps-panel" aria-labelledby="breakdown-title">
     <div class="ps-panel__head">
       <div class="ps-panel__titles">
-        <h2 class="ps-panel__title" id="breakdown-title">Who and where</h2>
+        <h2 class="ps-panel__title" id="breakdown-title">Who, what and where</h2>
         <span class="ps-panel__meta" id="breakdown-meta">&nbsp;</span>
       </div>
     </div>
@@ -221,6 +268,10 @@
       <div class="breakdown__col">
         <h3 class="label">By perpetrator</h3>
         <div class="toplist" id="bd-perp"></div>
+      </div>
+      <div class="breakdown__col" id="bd-harm-col">
+        <h3 class="label">By harm type</h3>
+        <div class="toplist" id="bd-harm"></div>
       </div>
       <div class="breakdown__col">
         <h3 class="label">By governorate</h3>
@@ -231,7 +282,7 @@
         <div class="toplist" id="bd-loc"></div>
       </div>
     </div>
-    <p class="hint breakdown__hint">Select a perpetrator or governorate to filter to it. Select a locality to move the map there.</p>
+    <p class="hint breakdown__hint">Select a perpetrator, harm type or governorate to filter to it. Select a locality to move the map there. A record can carry several harm types.</p>
   </section>
 
   <!-- METHODOLOGY -->
@@ -249,8 +300,14 @@
       <h3>Masafer Yatta layer</h3>
       <p>Field documentation for communities in Masafer Yatta, in the South Hebron Hills, adds records that list each violation type documented. This layer is updated by hand when the documentation project publishes new data, so it can lag behind ACLED. <span id="method-my"></span></p>
 
+      <h3>Harm types</h3>
+      <p>Each record is tagged with one or more harm types, such as arson, assault or damage to crops and livestock. For ACLED records the tags come from ACLED’s event type and fixed word rules applied to its event summary; Masafer Yatta records use the violation types the documentation project recorded. Tagging is automatic and can be wrong, and a record can carry several types, so type counts add up to more than the total. Records that match no rule are marked <em>Other or unclassified</em>.</p>
+
       <h3>Locations</h3>
-      <p>Coordinates are as recorded by each source. Many records are placed at the centre of the nearest village or town, so a point shows where an incident was recorded rather than its exact position.</p>
+      <p>Coordinates are as recorded by each source. Most records are placed at the centre of the nearest village or town, so a point shows where an incident was recorded rather than its exact position. The <em>Localities</em> map therefore draws one circle per place name. Some records are placed only at a governorate or city centre; they are drawn with a dashed outline and left out of the density map, where they would create false hotspots.</p>
+
+      <h3>Reporting delay and the watchlist</h3>
+      <p>Sources publish with a delay. In this tracker’s daily snapshots from October to December 2026, about half of ACLED records appeared within two weeks of the event and about 85% within four weeks. Months inside that window are marked as still being reported, and <em>Localities to watch</em> compares the last 90 complete days with the 90 days before, leaving out the most recent four weeks. Areas with active documentation projects, such as Masafer Yatta in 2025, show more records partly because more is recorded there. <span id="method-added"></span></p>
 
       <h3>Fatalities</h3>
       <p>Fatality figures are the number of people the source reports killed in each recorded event. They cover only the events in this dataset, so they are not a complete count of Palestinians killed in the West Bank.</p>
@@ -279,6 +336,6 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/leaflet.heat/leaflet-heat.js"></script>
 <script src="vendor/leaflet.markercluster/leaflet.markercluster.js"></script>
-<script src="assets/app.js?v=3"></script>
+<script src="assets/app.js?v=4"></script>
 </body>
 </html>

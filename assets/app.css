@@ -78,6 +78,16 @@
   --mark-ring: var(--color-white);
   --cluster-fill: var(--color-tyrian-purple);
 
+  /* Localities view: share of records attributed to settlers, four ordinal
+     steps of the accent hue (OKLCH h≈351). Validated as an ordinal ramp
+     against the basemap in each mode: one hue, monotone lightness, adjacent
+     steps ΔL ≥ 0.06, light end ≥ 2:1 against the ground. */
+  --loc-0: #B48197;
+  --loc-1: #A35078;
+  --loc-2: #881F59;
+  --loc-3: #590737;
+  --loc-ring: var(--color-white);
+
   --basemap-filter: grayscale(1) brightness(1.04) contrast(0.88);
   --map-ground: var(--surface-sunken);
 
@@ -110,6 +120,12 @@
   --mark-fatal: var(--color-alert-soft);
   --mark-ring: var(--color-charcoal);
   --cluster-fill: var(--color-purple-light);
+
+  --loc-0: #825268;
+  --loc-1: #BA648D;
+  --loc-2: #E584B1;
+  --loc-3: #F8B9D4;
+  --loc-ring: var(--color-charcoal);
 
   --basemap-filter: grayscale(1) invert(1) brightness(0.82) contrast(0.92);
   --map-ground: var(--color-slate);
@@ -204,6 +220,12 @@ button, input, select { font-family: inherit; }
 .ps-badge--accent { background: var(--ui-accent-dim); border-color: var(--ui-accent-text); color: var(--ui-accent-text); }
 .ps-badge--fatal { background: rgba(192, 53, 53, 0.12); border-color: var(--ui-alert); color: var(--ui-alert-text); }
 .ps-badge--source { border-color: var(--ui-border); color: var(--ui-text-2); }
+.ps-badge--new { border-color: var(--ui-accent-text); color: var(--ui-accent-text); }
+/* Harm types are descriptive, not uppercase labels: sentence case, sans. */
+.ps-badge--harm {
+  font-family: var(--font-sans); font-size: 11px; letter-spacing: 0; text-transform: none;
+  border-color: var(--ui-border); color: var(--ui-text); background: var(--ui-sunken);
+}
 
 /* Panel */
 .ps-panel {
@@ -269,6 +291,7 @@ button, input, select { font-family: inherit; }
 .ps-check:hover input:not(:checked) { border-color: var(--color-purple-light); }
 [data-theme="dark"] .ps-check:hover input:not(:checked) { border-color: var(--accent-on-dark); }
 .ps-check__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-check__sub { display: block; font-size: 12px; color: var(--ui-text-2); overflow: hidden; text-overflow: ellipsis; }
 .ps-check__count { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--ui-text-2); font-variant-numeric: tabular-nums; }
 
 /* Toggle */
@@ -444,6 +467,9 @@ button, input, select { font-family: inherit; }
   padding: var(--space-3);
 }
 .pop--period { width: 340px; }
+.pop--harm { width: 400px; }
+.pop--harm .ps-check__name { white-space: normal; }
+.pop__note { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--ui-border); }
 .pop__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .pop__actions { display: flex; gap: var(--space-3); font-size: 13px; }
 .pop__section { border-top: 1px solid var(--ui-border); margin-top: var(--space-3); padding-top: var(--space-3); display: grid; gap: var(--space-2); }
@@ -529,6 +555,9 @@ button, input, select { font-family: inherit; }
   font-size: 12px; line-height: 1.4; color: var(--ui-text);
 }
 .map-legend .label { margin-bottom: 6px; }
+/* A locality card or record popup takes precedence over the legend. */
+.map-area.has-popup .map-legend { opacity: 0; pointer-events: none; }
+.map-legend { transition: opacity var(--duration-fast) var(--ease-standard); }
 .map-legend__ramp {
   height: 8px; border-radius: 2px;
   /* The system's one functional gradient: the density encoding itself. */
@@ -539,7 +568,20 @@ button, input, select { font-family: inherit; }
 .map-legend__items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .map-legend__items li { display: flex; align-items: center; gap: 8px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1.5px var(--mark-ring), 0 0 0 2.5px var(--ui-border); }
+.dot--md { width: 12px; height: 12px; }
 .dot--lg { width: 14px; height: 14px; }
+.map-legend__opt { margin-top: 10px; font-size: 12px; }
+.map-legend__opt .ps-toggle { width: 26px; height: 14px; }
+.map-legend__opt .ps-toggle::after { width: 10px; height: 10px; }
+.map-legend__opt .ps-toggle:checked::after { transform: translateX(12px); }
+
+/* Locality tooltip */
+.leaflet-tooltip.loc-tip {
+  background: var(--ui-card); color: var(--ui-text); border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm); box-shadow: var(--ui-shadow);
+  font-family: var(--font-sans); font-size: 12px; padding: 4px 8px;
+}
+.leaflet-tooltip-top.loc-tip::before { border-top-color: var(--ui-border); }
 
 .basemap { filter: var(--basemap-filter); }
 
@@ -582,6 +624,27 @@ button, input, select { font-family: inherit; }
   margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--ui-border);
   font-family: var(--font-mono); font-size: 10px; color: var(--ui-text-2);
 }
+.pop-rec__detail { margin-top: 8px; font-size: 13px; line-height: 1.45; display: grid; gap: 2px; }
+
+/* Locality profile card (a popup in the Localities view) */
+.loc-card__facts {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px;
+  margin: 4px 0 12px; padding: 10px 0; border-top: 1px solid var(--ui-border); border-bottom: 1px solid var(--ui-border);
+}
+.loc-card__facts div { min-width: 0; }
+.loc-card__facts dt {
+  font-family: var(--font-mono); font-size: 10px; font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ui-text-2);
+}
+.loc-card__facts dd { margin: 0; font-size: 15px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.loc-card__harm { display: grid; gap: 4px; margin-bottom: 10px; }
+.loc-card__harm .label { margin-bottom: 2px; }
+.loc-card__harm-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 36px; align-items: center; gap: 8px; font-size: 13px; }
+.loc-card__harm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc-card__harm-n { font-family: var(--font-mono); font-size: 11px; color: var(--ui-text-2); text-align: right; font-variant-numeric: tabular-nums; }
+.loc-card__trend { margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--ui-text-2); }
+.loc-card__note { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--ui-text-2); }
+.loc-card__btn { width: 100%; min-height: 36px; padding: 6px 12px; font-size: 13px; margin-top: 4px; }
 
 .cluster {
   display: grid; place-items: center; border-radius: 50%;
@@ -653,6 +716,9 @@ button, input, select { font-family: inherit; }
 .trend__tip-row span:last-child { color: var(--ui-text-2); }
 .trend__tip-key { width: 12px; height: 3px; border-radius: 2px; }
 .trend__tip-total { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ui-border); }
+.trend__tip-note { margin-top: 6px; font-size: 12px; color: var(--ui-text-2); }
+.trend__prov { fill: var(--ui-sunken); }
+.trend__svg .trend__prov-label { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; fill: var(--ui-text-2); }
 .trend__note { margin-top: var(--space-3); font-size: 13px; line-height: 1.5; color: var(--ui-text-2); max-width: 860px; }
 
 .table-view { margin-top: var(--space-3); font-size: 14px; }
@@ -665,9 +731,46 @@ button, input, select { font-family: inherit; }
 .data-table th:first-child, .data-table td:first-child { text-align: left; }
 .data-table td.is-total, .data-table th.is-total { font-weight: 600; border-left: 1px solid var(--ui-border); }
 .data-table tr:last-child td { border-bottom: 0; }
+.data-table td.is-prov { color: var(--ui-text-2); font-style: italic; }
+.table-view__note { margin-top: var(--space-2); }
+
+/* Watchlist */
+.watch__dek { font-size: 14px; line-height: 1.5; color: var(--ui-text-2); margin: 0 0 var(--space-3); max-width: 860px; }
+.watch__dek #watch-count { color: var(--ui-text); font-weight: var(--weight-semibold); }
+.watch__table th, .watch__table td { vertical-align: top; }
+.watch__table th[scope="row"] { text-align: left; background: transparent; font-family: var(--font-sans); letter-spacing: 0; text-transform: none; padding: 4px 10px; }
+.data-table th.is-num, .data-table td.is-num { text-align: right; }
+#watch-harm-col, .watch__table td.watch__harm, .watch__table th:last-child, .watch__table td.watch__date { text-align: left; }
+/* Locality stays in view while the table scrolls sideways on small screens. */
+.watch__table th[scope="row"], .watch__table thead th:first-child { position: sticky; left: 0; z-index: 1; }
+.watch__table th[scope="row"] { background: var(--ui-card); }
+.watch__loc {
+  display: grid; gap: 1px; padding: 4px 6px; margin: 0 -6px; width: calc(100% + 12px); min-width: 150px;
+  background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; text-align: left; color: var(--ui-text);
+}
+.watch__loc:hover { background: var(--ui-sunken); }
+.watch__loc:hover .watch__name { color: var(--ui-accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.watch__name { font-size: 14px; font-weight: var(--weight-semibold); white-space: normal; }
+.watch__gov { font-size: 12px; color: var(--ui-text-2); white-space: normal; }
+.watch__table td { padding-top: 8px; padding-bottom: 8px; }
+.watch__change { white-space: nowrap; }
+.watch__change .icon { width: 12px; height: 12px; vertical-align: -1px; margin-right: 2px; }
+.watch__change.is-up { color: var(--ui-accent-text); font-weight: 600; }
+.watch__change.is-down { color: var(--ui-text-2); }
+.watch__first { display: flex; width: max-content; margin: 4px 0 0 auto; font-weight: 400; }
+.watch__harm { font-family: var(--font-sans) !important; font-size: 13px; white-space: normal !important; min-width: 200px; }
+.watch__harm span { display: block; }
+.watch__date { color: var(--ui-text-2); }
+.watch__empty { text-align: left !important; font-family: var(--font-sans) !important; color: var(--ui-text-2); white-space: normal !important; padding: var(--space-3) 10px !important; }
+.watch__more { margin-top: var(--space-3); }
+.watch__more:has(> [hidden]) { display: none; }
+.watch__hint { margin-top: var(--space-2); max-width: 860px; }
 
 /* Breakdown */
-.breakdown { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); }
+/* Four lists (with harm types) sit 2×2 so long harm labels stay readable;
+   three (older data without harm types) sit in one row. */
+.breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-6); }
+.breakdown:has(> [hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .breakdown__col .label { margin-bottom: var(--space-2); }
 .breakdown__hint { margin-top: var(--space-3); }
 .toplist { display: grid; }
@@ -710,8 +813,8 @@ button, input, select { font-family: inherit; }
 /* ── Responsive ────────────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .breakdown__col:last-child { grid-column: 1 / -1; }
+  .breakdown, .breakdown:has(> [hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .breakdown:has(> [hidden]) .breakdown__col:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 860px) {
   .map-area { height: 460px; }
@@ -750,7 +853,18 @@ button, input, select { font-family: inherit; }
   .ps-stat { padding: 14px 16px; }
   .ps-stat__value { font-size: 24px; }
   .map-area { height: 400px; }
-  .breakdown { grid-template-columns: 1fr; gap: var(--space-4); }
+  .breakdown, .breakdown:has(> [hidden]) { grid-template-columns: 1fr; gap: var(--space-4); }
+  .ps-panel__head > .ps-seg { width: 100%; }
+  .ps-seg__btn { padding: 8px 10px; }
+  .watch__table { font-size: 12px; }
+  .watch__loc { min-width: 128px; }
+  .watch__harm { min-width: 170px; }
+  /* Compact legend: keys only, in a row, so the map stays visible. */
+  .map-legend { left: 8px; bottom: 8px; max-width: calc(100% - 64px); padding: 6px 8px; }
+  .map-legend__note { display: none; }
+  .map-legend__items--steps { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .map-legend__items li { white-space: nowrap; }
+  .map-legend__items { font-size: 11px; }
   .trend { height: 220px; }
 }
 

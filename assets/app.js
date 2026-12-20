@@ -1,8 +1,11 @@
 /* West Bank civilian harm tracker — PALSHIELD.
  *
  * Static front-end for incidents.json (written daily by refresh.py). No build step.
- * Data contract (unchanged): { generated, date_range, perpetrators[], sources[],
- * governorates[], violation_types[], incidents[{ d, lat, lng, g, l, p, f, n, s, vt? }] }.
+ * Data contract: { generated, date_range, perpetrators[], sources[], governorates[],
+ * violation_types[], incidents[{ d, lat, lng, g, l, p, f, n, s, vt? }] }.
+ * Schema 2 adds harm_types[], affected_groups[], outlets[] and, per record,
+ * h (harm bitmask), id, gp, tp, a (first seen), jm, ag[], o[]. Every schema-2
+ * feature is optional here, so an older incidents.json still renders.
  *
  * Every string that comes from the data file is inserted with textContent or
  * escaped, never as raw HTML.
@@ -15,6 +18,12 @@
   var DATA_URL = 'incidents.json';
   var STALE_DAYS = 3;
   var PAGE_SIZE = 50;
+  var DAY = 86400000;
+  var LAG_DAYS = 28;        // recent weeks still being reported (measured from the repo's daily snapshots)
+  var WATCH_DAYS = 90;      // watchlist window
+  var NEW_DAYS = 7;         // "new" badge: first seen in the tracker within this many days
+  var HALF_LIFE = 90;       // recency weighting for the density layer, in days
+  var WATCH_PAGE = 15;
   var WEST_BANK = [[31.34, 34.88], [32.56, 35.58]];
   var MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,6 +39,20 @@
   };
   var SOURCE_DISPLAY = { ACLED: 'ACLED', MYDoc: 'Masafer Yatta documentation' };
 
+  // Perpetrator filter options. Private security (≈20 records) and unidentified
+  // actors (≈10) share one option; the breakdown still lists them separately.
+  var PERP_GROUPS = [
+    { idx: [1], name: 'Settlers' },
+    { idx: [0], name: 'Israeli military' },
+    { idx: [2], name: 'Israeli police' },
+    { idx: [3, 4], name: 'Other Israeli actors', sub: 'Private security, unidentified' }
+  ];
+
+  // Localities view: share of a locality's records attributed to settlers, in four
+  // steps of one hue (neutral → Tyrian). Values come from app.css custom properties.
+  var LOC_STEPS = ['--loc-0', '--loc-1', '--loc-2', '--loc-3'];
+  var LOC_STEP_LABELS = ['Under 25%', '25–49%', '50–74%', '75% or more'];
+
   // Emphasis encoding: settlers carry the accent; military and the remaining
   // actors take neutral steps. Index = series number.
   var SERIES = [
@@ -43,7 +66,9 @@
     check: '<path d="M20 6 9 17l-5-5"/>',
     triangleAlert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     clockAlert: '<path d="M12 6v6l4 2"/><path d="M20 12v5"/><path d="M20 21h.01"/><path d="M21.25 8.2A10 10 0 1 0 16 21.16"/>',
-    locate: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>'
+    locate: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>',
+    arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>'
   };
   function svgIcon(name, cls) {
     return '<svg class="icon' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>';
@@ -55,30 +80,40 @@
   var MONTHS = [];         // ['2016-01', ...] spanning date_range
   var Y0 = 0, M0 = 0;      // first year / month (1-12)
   var LAST_MI = 0;
+  var HARM = [];           // [{code, label}] when the data carries harm types
+  var HAS_ADDED = false;   // records carry a first-seen date
+  var GEN_DAY = 0;         // day number of D.generated
+  var PROV_MI = Infinity;  // first month still being reported
+  var W = null;            // watchlist windows, as day numbers
 
   var S = {
     period: [0, 0],        // inclusive month indexes
     perps: new Set(),
     govs: new Set(),
     srcs: new Set(),
-    fatal: false,
+    harms: new Set(),
+    fatal: false,          // only used when the data has no harm types
     q: '',
-    mode: 'density',
+    mode: 'localities',
+    recent: false,         // density: weight recent incidents more
     inView: true,
     sort: 'new',
     shown: PAGE_SIZE,
+    watchSort: 'count',
+    watchShown: WATCH_PAGE,
     selected: null         // record currently opened from the list or map
   };
 
   var V = {                // derived views, recomputed by apply()
     filtered: [],
     inView: [],
-    facet: { perp: [], gov: [], src: [] },
+    facet: { perp: [], gov: [], src: [], harm: [] },
     monthly: [],           // [mi] -> [settler, military, other, fatalities]
-    yearCounts: {}
+    yearCounts: {},
+    watch: []              // per-locality counts in the watchlist windows
   };
 
-  var map, heatLayer, clusterLayer, highlight, defaultView = null;
+  var map, heatLayer, clusterLayer, locLayer, highlight, defaultView = null;
   var revealUntil = 0;      // after picking a record, keep it visible in the list while the map settles
   var applyTimer = null, hashTimer = null, viewTimer = null;
 
@@ -100,6 +135,12 @@
   function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function fmt(n) { return NF.format(n); }
   function fmtDate(d) { return +d.slice(8, 10) + ' ' + MONTH_ABBR[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
+  function dayOf(dateStr) { return Math.floor(Date.UTC(+dateStr.slice(0, 4), +dateStr.slice(5, 7) - 1, +dateStr.slice(8, 10)) / DAY); }
+  function dateOfDay(day) { return new Date(day * DAY).toISOString().slice(0, 10); }
+  function harmLabel(i) { return HARM[i] ? HARM[i].label : ''; }
+  function harmList(h) { var out = []; for (var i = 0; i < HARM.length; i++) if (h & (1 << i)) out.push(i); return out; }
+  function isApprox(r) { return r.gp === 3 || / - Unspecified$/.test(r.l); }
+  function locKey(r) { return r.l + '\u0000' + r.g; }
   function monthLabel(mi) {
     var ym = MONTHS[mi];
     return ym ? MONTH_ABBR[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4) : '';
@@ -174,18 +215,40 @@
 
     var govIndex = new Map(D.governorates.map(function (g, i) { return [g, i]; }));
     var incidents = D.incidents;
+    HARM = Array.isArray(D.harm_types) && incidents.some(function (r) { return r.h != null; }) ? D.harm_types : [];
+    HAS_ADDED = incidents.some(function (r) { return !!r.a; });
+    GEN_DAY = dayOf(D.generated);
+    var newSince = dateOfDay(GEN_DAY - NEW_DAYS);
     for (var i = 0; i < incidents.length; i++) {
       var r = incidents[i];
       r._i = i;
       r._mi = miOf(r.d);
+      r._day = dayOf(r.d);
       r._gi = govIndex.has(r.g) ? govIndex.get(r.g) : -1;
       r._ser = seriesOf(r.p);
+      r._h = r.h || 0;
+      r._approx = isApprox(r);
+      r._new = !!(r.a && r.a > newSince && r.s === 0);
+      r._key = locKey(r);
     }
+
+    // Months that end inside the reporting lag are still filling up.
+    var provDay = GEN_DAY - LAG_DAYS;
+    PROV_MI = miOf(dateOfDay(provDay + 1));
+    // Watchlist: the last WATCH_DAYS complete days against the WATCH_DAYS before,
+    // plus the year before that to spot localities with no earlier record.
+    var anchor = Math.min(provDay, dayOf(D.date_range.end));
+    W = {
+      r0: anchor - WATCH_DAYS, r1: anchor,
+      p0: anchor - 2 * WATCH_DAYS, p1: anchor - WATCH_DAYS,
+      h0: anchor - WATCH_DAYS - 365
+    };
 
     S.period = [0, LAST_MI];
     S.perps = allSet(D.perpetrators.length);
     S.govs = allSet(D.governorates.length);
     S.srcs = allSet(D.sources.length);
+    S.harms = allSet(HARM.length);
   }
 
   function searchText(r) {
@@ -194,8 +257,9 @@
   }
 
   /* ───────────────────────────── URL state ─────────────────────────────
-     #period=2025-01..2025-12&perp=0,1&gov=Hebron|Nablus&src=ACLED&fatal=1
-     &q=huwwara&mode=points&map=31.52,35.11,12  — defaults are omitted. */
+     #period=2025-01..2025-12&perp=0,1&harm=arson,agri&gov=Hebron|Nablus&src=ACLED
+     &q=huwwara&mode=points&recent=1&map=31.52,35.11,12  — defaults are omitted.
+     fatal=1 from older links maps to harm=killing. */
 
   function readHash() {
     var h = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -211,9 +275,19 @@
     if (gov !== null) S.govs = new Set(gov.split('|').map(function (g) { return D.governorates.indexOf(g); }).filter(function (i) { return i >= 0; }));
     var src = h.get('src');
     if (src !== null) S.srcs = new Set(src.split(',').map(function (c) { return D.sources.findIndex(function (s) { return s.code === c; }); }).filter(function (i) { return i >= 0; }));
-    S.fatal = h.get('fatal') === '1';
+    var harm = h.get('harm');
+    if (harm !== null && HARM.length) {
+      var codes = HARM.map(function (x) { return x.code; });
+      S.harms = new Set(harm.split(',').map(function (c) { return codes.indexOf(c); }).filter(function (i) { return i >= 0; }));
+    }
+    if (h.get('fatal') === '1') {
+      var kill = HARM.findIndex(function (x) { return x.code === 'killing'; });
+      if (kill >= 0) S.harms = new Set([kill]); else S.fatal = true;
+    }
     S.q = (h.get('q') || '').slice(0, 120);
-    S.mode = h.get('mode') === 'points' ? 'points' : 'density';
+    var mode = h.get('mode');
+    S.mode = mode === 'points' || mode === 'density' ? mode : 'localities';
+    S.recent = h.get('recent') === '1';
     var mv = h.get('map');
     if (mv) {
       var p = mv.split(',').map(Number);
@@ -230,9 +304,11 @@
       if (!setsEqualAll(S.perps, D.perpetrators.length)) h.push('perp=' + Array.from(S.perps).sort().join(','));
       if (!setsEqualAll(S.govs, D.governorates.length)) h.push('gov=' + encodeURIComponent(Array.from(S.govs).sort(function (a, b) { return a - b; }).map(function (i) { return D.governorates[i]; }).join('|')));
       if (!setsEqualAll(S.srcs, D.sources.length)) h.push('src=' + Array.from(S.srcs).map(function (i) { return D.sources[i].code; }).join(','));
+      if (!setsEqualAll(S.harms, HARM.length)) h.push('harm=' + Array.from(S.harms).sort(function (a, b) { return a - b; }).map(function (i) { return HARM[i].code; }).join(','));
       if (S.fatal) h.push('fatal=1');
       if (S.q) h.push('q=' + encodeURIComponent(S.q));
-      if (S.mode !== 'density') h.push('mode=points');
+      if (S.mode !== 'localities') h.push('mode=' + S.mode);
+      if (S.recent && S.mode === 'density') h.push('recent=1');
       if (!S.inView) h.push('list=all');
       if (map && defaultView) {
         var c = map.getCenter(), z = map.getZoom();
@@ -250,6 +326,7 @@
       setsEqualAll(S.perps, D.perpetrators.length) &&
       setsEqualAll(S.govs, D.governorates.length) &&
       setsEqualAll(S.srcs, D.sources.length) &&
+      setsEqualAll(S.harms, HARM.length) &&
       !S.fatal && !S.q;
   }
 
@@ -260,12 +337,16 @@
 
   function apply(first) {
     var inc = D.incidents;
-    var nP = D.perpetrators.length, nG = D.governorates.length, nS = D.sources.length;
-    var fP = new Array(nP).fill(0), fG = new Array(nG).fill(0), fS = new Array(nS).fill(0);
+    var nP = D.perpetrators.length, nG = D.governorates.length, nS = D.sources.length, nH = HARM.length;
+    var fP = new Array(nP).fill(0), fG = new Array(nG).fill(0), fS = new Array(nS).fill(0), fH = new Array(nH).fill(0);
     var monthly = MONTHS.map(function () { return [0, 0, 0, 0]; });
     var out = [];
     var a = S.period[0], b = S.period[1];
     var terms = S.q ? S.q.toLowerCase().split(/\s+/).filter(Boolean) : null;
+    var harmAll = S.harms.size === nH;
+    var harmMask = 0;
+    S.harms.forEach(function (i) { harmMask |= (1 << i); });
+    var watch = new Map();
 
     for (var i = 0; i < inc.length; i++) {
       var r = inc[i];
@@ -279,21 +360,25 @@
       var pP = S.perps.has(r.p);
       var pG = r._gi !== -1 && S.govs.has(r._gi);
       var pS = S.srcs.has(r.s);
+      var pH = harmAll || (r._h & harmMask) !== 0;
       if (inP) {
-        if (pG && pS) fP[r.p]++;
-        if (pP && pS && r._gi !== -1) fG[r._gi]++;
-        if (pP && pG) fS[r.s]++;
+        if (pG && pS && pH) fP[r.p]++;
+        if (pP && pS && pH && r._gi !== -1) fG[r._gi]++;
+        if (pP && pG && pH) fS[r.s]++;
+        if (pP && pG && pS && nH) { for (var hb = 0; hb < nH; hb++) if (r._h & (1 << hb)) fH[hb]++; }
       }
-      if (pP && pG && pS) {
+      if (pP && pG && pS && pH) {
         var mrow = monthly[r._mi];
         if (mrow) { mrow[r._ser]++; mrow[3] += r.f; }
         if (inP) out.push(r);
+        tallyWatch(watch, r);
       }
     }
 
     V.filtered = out;
-    V.facet = { perp: fP, gov: fG, src: fS };
+    V.facet = { perp: fP, gov: fG, src: fS, harm: fH };
     V.monthly = monthly;
+    V.watch = finishWatch(watch);
     var yc = {};
     for (var mi = 0; mi < MONTHS.length; mi++) {
       var y = MONTHS[mi].slice(0, 4);
@@ -301,6 +386,7 @@
     }
     V.yearCounts = yc;
     S.shown = PAGE_SIZE;
+    S.watchShown = WATCH_PAGE;
 
     renderFilterUI();
     renderStats();
@@ -310,6 +396,7 @@
     renderTrend();
     renderTable();
     renderBreakdown();
+    renderWatch();
     if (!first) writeHash();
   }
 
@@ -332,6 +419,10 @@
     var status = $('#status'), text = $('#status-text');
     var gen = D.generated;
     text.textContent = 'Indexed ' + fmtDate(gen) + ' · records through ' + fmtDate(D.date_range.end);
+    if (HAS_ADDED) {
+      var fresh = D.incidents.filter(function (r) { return r._new; }).length;
+      text.textContent += ' · ' + plural(fresh, 'record', 'records') + ' added in the last ' + NEW_DAYS + ' days';
+    }
     var age = (Date.now() - new Date(gen + 'T06:00:00Z').getTime()) / 86400000;
     if (isFinite(age) && age > STALE_DAYS) {
       status.classList.add('is-stale');
@@ -365,10 +456,25 @@
     dl.appendChild(frag);
 
     // Facet popovers.
-    buildFacet('perp', D.perpetrators.map(function (_, i) { return { i: i, name: perpName(i), swatch: SERIES[seriesOf(i)].cssVar }; }));
-    buildFacet('gov', D.governorates.map(function (g, i) { return { i: i, name: g }; }));
-    buildFacet('src', D.sources.map(function (_, i) { return { i: i, name: srcName(i) }; }));
+    var perpItems = PERP_GROUPS.filter(function (g) { return g.idx.every(function (i) { return i < D.perpetrators.length; }); })
+      .map(function (g, k) { return { id: k, idx: g.idx, name: g.name, sub: g.sub, swatch: SERIES[seriesOf(g.idx[0])].cssVar }; });
+    if (perpItems.length !== PERP_GROUPS.length) perpItems = D.perpetrators.map(function (_, i) { return { id: i, idx: [i], name: perpName(i), swatch: SERIES[seriesOf(i)].cssVar }; });
+    buildFacet('perp', perpItems);
+    if (HARM.length) {
+      buildFacet('harm', HARM.map(function (x, i) { return { id: i, idx: [i], name: x.label }; }),
+        'A record can carry several harm types, so these counts add up to more than the total.');
+      $('#f-fatal').closest('label').hidden = true;
+    } else {
+      $('.fpop[data-facet="harm"]').hidden = true;
+      $('#bd-harm-col').hidden = true;
+    }
+    buildFacet('gov', D.governorates.map(function (g, i) { return { id: i, idx: [i], name: g }; }));
+    buildFacet('src', D.sources.map(function (_, i) { return { id: i, idx: [i], name: srcName(i) }; }));
     buildPeriod();
+    if (!HARM.length) { var hth = $('#watch-harm-col'); if (hth) hth.remove(); }
+    if (!HAS_ADDED) { var opt = $('#sort option[value="added"]'); if (opt) opt.remove(); }
+    else $('#method-added').textContent = 'Records that first appeared in the tracker in the last ' + NEW_DAYS +
+      ' days are marked New, and the records list can be sorted by the date each record was added.';
 
     // Trend legend (rects, because the marks are bars).
     var lg = $('#trend-legend');
@@ -385,12 +491,15 @@
     setModeButtons();
   }
 
-  var FACET_KEY = { perp: 'perps', gov: 'govs', src: 'srcs' };
+  var FACET_KEY = { perp: 'perps', gov: 'govs', src: 'srcs', harm: 'harms' };
+  var FACET_TITLE = { perp: 'Perpetrator', gov: 'Governorate', src: 'Source', harm: 'Harm type' };
+  var FACET_ITEMS = {};
 
-  function buildFacet(facet, items) {
+  function buildFacet(facet, items, note) {
     var pop = $('#pop-' + facet);
+    FACET_ITEMS[facet] = items;
     var head = el('div', 'pop__head');
-    head.appendChild(el('span', 'label', facet === 'perp' ? 'Perpetrator' : facet === 'gov' ? 'Governorate' : 'Source'));
+    head.appendChild(el('span', 'label', FACET_TITLE[facet]));
     var actions = el('div', 'pop__actions');
     var all = el('button', 'ps-btn ps-btn--tertiary', 'Select all'); all.type = 'button';
     var none = el('button', 'ps-btn ps-btn--tertiary', 'Clear'); none.type = 'button';
@@ -401,35 +510,46 @@
     items.forEach(function (it) {
       var li = el('li', 'pop__row');
       var lab = el('label', 'ps-check');
-      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.i = it.i;
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.id = it.id;
       lab.appendChild(cb);
       if (it.swatch) { var sw = el('span', 'swatch'); sw.style.background = 'var(' + it.swatch + ')'; lab.appendChild(sw); }
-      lab.appendChild(el('span', 'ps-check__name', it.name));
-      var cnt = el('span', 'ps-check__count', '—'); cnt.dataset.count = it.i;
+      var nm = el('span', 'ps-check__name', it.name);
+      if (it.sub) nm.appendChild(el('span', 'ps-check__sub', it.sub));
+      lab.appendChild(nm);
+      var cnt = el('span', 'ps-check__count', '—'); cnt.dataset.count = it.id;
       lab.appendChild(cnt);
       li.appendChild(lab);
-      var only = el('button', 'only-btn', 'Only'); only.type = 'button'; only.dataset.only = it.i;
+      var only = el('button', 'only-btn', 'Only'); only.type = 'button'; only.dataset.only = it.id;
       only.setAttribute('aria-label', 'Show only ' + it.name);
       li.appendChild(only);
       list.appendChild(li);
     });
     pop.appendChild(list);
+    if (note) pop.appendChild(el('p', 'hint pop__note', note));
 
     var key = FACET_KEY[facet];
-    var n = items.length;
+    var total = facetTotal(facet);
     list.addEventListener('change', function (e) {
-      var i = +e.target.dataset.i;
-      if (e.target.checked) S[key].add(i); else S[key].delete(i);
+      var it = items[+e.target.dataset.id];
+      it.idx.forEach(function (i) { if (e.target.checked) S[key].add(i); else S[key].delete(i); });
       applySoon(0);
     });
     list.addEventListener('click', function (e) {
       var b = e.target.closest('[data-only]');
       if (!b) return;
-      S[key] = new Set([+b.dataset.only]);
+      S[key] = new Set(items[+b.dataset.only].idx);
       applySoon(0);
     });
-    all.addEventListener('click', function () { S[key] = allSet(n); applySoon(0); });
+    all.addEventListener('click', function () { S[key] = allSet(total); applySoon(0); });
     none.addEventListener('click', function () { S[key] = new Set(); applySoon(0); });
+  }
+
+  function facetTotal(facet) {
+    return facet === 'perp' ? D.perpetrators.length : facet === 'gov' ? D.governorates.length :
+      facet === 'src' ? D.sources.length : HARM.length;
+  }
+  function facetName(facet, i) {
+    return facet === 'perp' ? perpName(i) : facet === 'gov' ? D.governorates[i] : facet === 'src' ? srcName(i) : harmLabel(i);
   }
 
   function buildPeriod() {
@@ -523,22 +643,31 @@
       b.setAttribute('aria-label', y + ', ' + plural(V.yearCounts[y] || 0, 'record', 'records'));
     });
 
-    ['perp', 'gov', 'src'].forEach(function (facet) {
-      var key = FACET_KEY[facet];
-      var counts = V.facet[facet];
+    Object.keys(FACET_ITEMS).forEach(function (facet) {
+      var key = FACET_KEY[facet], items = FACET_ITEMS[facet];
+      var counts = V.facet[facet] || [];
       var pop = $('#pop-' + facet);
-      $all('input[type=checkbox]', pop).forEach(function (cb) { cb.checked = S[key].has(+cb.dataset.i); });
-      $all('[data-count]', pop).forEach(function (c) { c.textContent = fmt(counts[+c.dataset.count] || 0); });
-      var total = facet === 'perp' ? D.perpetrators.length : facet === 'gov' ? D.governorates.length : D.sources.length;
+      $all('input[type=checkbox]', pop).forEach(function (cb) {
+        var idx = items[+cb.dataset.id].idx;
+        var on = idx.filter(function (i) { return S[key].has(i); }).length;
+        cb.checked = on === idx.length;
+        cb.indeterminate = on > 0 && on < idx.length;
+      });
+      $all('[data-count]', pop).forEach(function (c) {
+        var sum = 0; items[+c.dataset.count].idx.forEach(function (i) { sum += counts[i] || 0; });
+        c.textContent = fmt(sum);
+      });
+      var total = facetTotal(facet);
       var btn = $('.fpop[data-facet="' + facet + '"] .fbtn');
       var v;
+      var match = items.filter(function (it) { return it.idx.length === S[key].size && it.idx.every(function (i) { return S[key].has(i); }); })[0];
       if (S[key].size === total) v = 'All';
       else if (S[key].size === 0) v = 'None';
-      else if (S[key].size === 1) {
-        var only = Array.from(S[key])[0];
-        v = facet === 'perp' ? perpName(only) : facet === 'gov' ? D.governorates[only] : srcName(only);
-      } else v = S[key].size + ' of ' + total;
+      else if (match) v = match.name;
+      else if (S[key].size === 1) v = facetName(facet, Array.from(S[key])[0]);
+      else v = S[key].size + ' of ' + total;
       $('[data-value]', btn).textContent = v;
+      btn.title = v;
       btn.classList.toggle('is-filtered', S[key].size !== total);
     });
 
@@ -621,6 +750,10 @@
       color: cssVar('--ui-accent-text') || '#66023C'
     }).addTo(map);
 
+    var area = map.getContainer().parentNode;
+    map.on('popupopen', function () { area.classList.add('has-popup'); });
+    map.on('popupclose', function () { area.classList.remove('has-popup'); });
+
     map.fitBounds(WEST_BANK, { animate: false });
     defaultView = { center: map.getCenter(), zoom: map.getZoom() };
     if (S.pendingView) {
@@ -639,60 +772,222 @@
     renderLegend();
   }
 
+  function removeLayer(layer) { if (layer && map.hasLayer(layer)) map.removeLayer(layer); }
+
   function renderMapLayer() {
     if (!map) return;
-    if (S.mode === 'density') {
-      if (clusterLayer && map.hasLayer(clusterLayer)) map.removeLayer(clusterLayer);
-      var pts = new Array(V.filtered.length);
-      var total = 0;
-      for (var i = 0; i < V.filtered.length; i++) {
-        var r = V.filtered[i];
-        var w = 1 + r.f * 1.5;
-        pts[i] = [r.lat, r.lng, w];
-        total += w;
-      }
-      // Saturation point scales with the size of the filtered set, so the
-      // full dataset does not paint the whole West Bank in the top colour
-      // and a small selection still shows up.
-      var heatMax = Math.max(3, Math.min(60, Math.sqrt(total) / 2));
-      if (!heatLayer) {
-        heatLayer = L.heatLayer(pts, {
-          radius: 16, blur: 20, maxZoom: 12, max: heatMax, minOpacity: 0.3,
-          gradient: { 0.2: '#FFEDA0', 0.4: '#FED976', 0.55: '#FEB24C', 0.7: '#FD8D3C', 0.85: '#FC4E2A', 1.0: '#B61E12' }
-        });
-      } else {
-        heatLayer.options.max = heatMax;
-        heatLayer.setLatLngs(pts);
-      }
-      if (!map.hasLayer(heatLayer)) heatLayer.addTo(map);
-    } else {
-      if (heatLayer && map.hasLayer(heatLayer)) map.removeLayer(heatLayer);
-      if (!clusterLayer) {
-        clusterLayer = L.markerClusterGroup({
-          chunkedLoading: true,
-          maxClusterRadius: 44,
-          showCoverageOnHover: false,
-          spiderfyOnMaxZoom: true,
-          disableClusteringAtZoom: 16,
-          iconCreateFunction: function (cluster) {
-            var n = cluster.getChildCount();
-            var size = n < 50 ? 30 : n < 500 ? 38 : 46;
-            var cls = n < 50 ? 'cluster' : n < 500 ? 'cluster cluster--md' : 'cluster cluster--lg';
-            var label = n >= 10000 ? Math.round(n / 1000) + 'K' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(n);
-            return L.divIcon({
-              html: '<div class="' + cls + '" style="width:' + size + 'px;height:' + size + 'px" aria-label="' + n + ' records">' + label + '</div>',
-              className: '', iconSize: [size, size]
-            });
-          }
-        });
-      }
-      clusterLayer.clearLayers();
-      var markers = new Array(V.filtered.length);
-      for (var j = 0; j < V.filtered.length; j++) markers[j] = markerFor(V.filtered[j]);
-      clusterLayer.addLayers(markers);
-      if (!map.hasLayer(clusterLayer)) map.addLayer(clusterLayer);
-    }
+    if (S.mode !== 'density') removeLayer(heatLayer);
+    if (S.mode !== 'points') removeLayer(clusterLayer);
+    if (S.mode !== 'localities') removeLayer(locLayer);
+    if (S.mode === 'density') renderDensity();
+    else if (S.mode === 'points') renderPoints();
+    else renderLocalities();
+    $('#map-meta').textContent = mapMeta();
   }
+
+  function mapMeta() {
+    var approx = 0;
+    for (var i = 0; i < V.filtered.length; i++) if (V.filtered[i]._approx) approx++;
+    if (S.mode === 'density') {
+      return (S.recent ? 'Recent incidents weigh more' : 'All records weigh the same') +
+        (approx ? ' · ' + plural(approx, 'record', 'records') + ' with approximate locations left out' : '');
+    }
+    if (S.mode === 'localities') return 'One circle per locality named by the source';
+    return 'Every record, grouped where they overlap';
+  }
+
+  function renderDensity() {
+    var pts = [];
+    var total = 0, decayed = 0;
+    for (var i = 0; i < V.filtered.length; i++) {
+      var r = V.filtered[i];
+      // Records placed at a governorate or city centre would paint false hotspots.
+      if (r._approx) continue;
+      var w = 1 + Math.min(r.f, 4) * 1.5;
+      total += w;
+      if (S.recent) w *= Math.pow(0.5, Math.max(0, GEN_DAY - r._day) / HALF_LIFE);
+      decayed += w;
+      pts.push([r.lat, r.lng, w]);
+    }
+    // Saturation point scales with the size of the filtered set, so the
+    // full dataset does not paint the whole West Bank in the top colour
+    // and a small selection still shows up. With recency weighting the same
+    // point is scaled by the mean weight, so the map keeps its contrast and
+    // shows where recent incidents concentrate.
+    var heatMax = Math.max(3, Math.min(60, Math.sqrt(total) / 2));
+    if (S.recent && total) heatMax = Math.max(0.5, heatMax * decayed / total);
+    if (!heatLayer) {
+      heatLayer = L.heatLayer(pts, {
+        radius: 16, blur: 20, maxZoom: 12, max: heatMax, minOpacity: 0.3,
+        gradient: { 0.2: '#FFEDA0', 0.4: '#FED976', 0.55: '#FEB24C', 0.7: '#FD8D3C', 0.85: '#FC4E2A', 1.0: '#B61E12' }
+      });
+    } else {
+      heatLayer.options.max = heatMax;
+      heatLayer.setLatLngs(pts);
+    }
+    if (!map.hasLayer(heatLayer)) heatLayer.addTo(map);
+  }
+
+  function renderPoints() {
+    if (!clusterLayer) {
+      clusterLayer = L.markerClusterGroup({
+        chunkedLoading: true,
+        maxClusterRadius: 44,
+        showCoverageOnHover: false,
+        spiderfyOnMaxZoom: true,
+        disableClusteringAtZoom: 16,
+        iconCreateFunction: function (cluster) {
+          var n = cluster.getChildCount();
+          var size = n < 50 ? 30 : n < 500 ? 38 : 46;
+          var cls = n < 50 ? 'cluster' : n < 500 ? 'cluster cluster--md' : 'cluster cluster--lg';
+          var label = n >= 10000 ? Math.round(n / 1000) + 'K' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(n);
+          return L.divIcon({
+            html: '<div class="' + cls + '" style="width:' + size + 'px;height:' + size + 'px" aria-label="' + n + ' records">' + label + '</div>',
+            className: '', iconSize: [size, size]
+          });
+        }
+      });
+    }
+    clusterLayer.clearLayers();
+    var markers = new Array(V.filtered.length);
+    for (var j = 0; j < V.filtered.length; j++) markers[j] = markerFor(V.filtered[j]);
+    clusterLayer.addLayers(markers);
+    if (!map.hasLayer(clusterLayer)) map.addLayer(clusterLayer);
+  }
+
+  /* Localities: the data's real precision. One circle per place name, area
+     proportional to the number of records, shade = share attributed to settlers. */
+
+  function aggregateLocalities(rows) {
+    var byL = new Map();
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var e = byL.get(r._key);
+      if (!e) {
+        e = { key: r._key, l: r.l, g: r.g, n: 0, lat: 0, lng: 0, settlers: 0, fat: 0, last: '', approx: true, harm: new Array(HARM.length).fill(0) };
+        byL.set(r._key, e);
+      }
+      e.n++; e.lat += r.lat; e.lng += r.lng;
+      if (r.p === 1) e.settlers++;
+      e.fat += r.f;
+      if (r.d > e.last) e.last = r.d;
+      if (!r._approx) e.approx = false;
+      for (var hb = 0; hb < HARM.length; hb++) if (r._h & (1 << hb)) e.harm[hb]++;
+    }
+    var out = Array.from(byL.values());
+    out.forEach(function (e) { e.lat /= e.n; e.lng /= e.n; });
+    return out;
+  }
+
+  function locStep(e) {
+    var share = e.settlers / e.n;
+    return share >= 0.75 ? 3 : share >= 0.5 ? 2 : share >= 0.25 ? 1 : 0;
+  }
+
+  var locColors = null;
+  function renderLocalities() {
+    if (!locColors) locColors = { steps: LOC_STEPS.map(cssVar), ring: cssVar('--loc-ring') };
+    if (!locLayer) locLayer = L.layerGroup();
+    locLayer.clearLayers();
+    var locs = aggregateLocalities(V.filtered).sort(function (a, b) { return b.n - a.n; });
+    V.localities = locs;
+    var maxN = locs.length ? locs[0].n : 1;
+    // draw small on top of large so every place stays clickable
+    for (var i = 0; i < locs.length; i++) {
+      var e = locs[i];
+      var radius = 3 + 21 * Math.sqrt(e.n / maxN);
+      var c = L.circleMarker([e.lat, e.lng], {
+        radius: radius,
+        weight: e.approx ? 1.5 : 1,
+        color: e.approx ? locColors.steps[3] : locColors.ring,
+        dashArray: e.approx ? '3 3' : null,
+        fillColor: locColors.steps[locStep(e)],
+        fillOpacity: e.approx ? 0.35 : 0.85
+      });
+      c.bindTooltip(e.l + ' · ' + plural(e.n, 'record', 'records'), { direction: 'top', offset: [0, -radius], className: 'loc-tip' });
+      (function (entry) { c.on('click', function () { openLocality(entry); }); })(e);
+      locLayer.addLayer(c);
+    }
+    if (!map.hasLayer(locLayer)) locLayer.addTo(map);
+  }
+
+  // Counts for one locality across the watchlist windows, under the current filters.
+  function localityTrend(key) {
+    var w = V.watchByKey && V.watchByKey.get(key);
+    return w || { recent: 0, prior: 0, hist: 0 };
+  }
+
+  function openLocality(e, opts) {
+    opts = opts || {};
+    var ll = [e.lat, e.lng];
+    var show = function () {
+      L.popup({ maxWidth: 340, minWidth: 260, autoPanPadding: [24, 24], className: 'rec-popup' })
+        .setLatLng(ll).setContent(localityCard(e)).openOn(map);
+    };
+    if (opts.fly) {
+      var z = Math.max(map.getZoom(), 12);
+      if (REDUCED_MOTION) { map.setView(ll, z); show(); }
+      else { map.once('moveend', show); map.flyTo(ll, z, { duration: 0.6 }); }
+    } else show();
+  }
+
+  function localityCard(e) {
+    var wrap = el('div', 'pop-rec loc-card');
+    wrap.appendChild(el('div', 'pop-rec__date', periodSpan()));
+    wrap.appendChild(el('h3', 'pop-rec__title', e.l));
+    wrap.appendChild(el('div', 'pop-rec__place', e.g + ' governorate'));
+
+    if (e.n) {
+      var facts = el('dl', 'loc-card__facts');
+      var fact = function (k, v) { var d = el('div'); d.appendChild(el('dt', null, k)); d.appendChild(el('dd', null, v)); facts.appendChild(d); };
+      fact('Records', fmt(e.n));
+      fact('By settlers', share(e.settlers, e.n) + ' (' + fmt(e.settlers) + ')');
+      fact('Reported fatalities', fmt(e.fat));
+      fact('Latest record', e.last ? fmtDate(e.last) : '—');
+      wrap.appendChild(facts);
+    } else {
+      wrap.appendChild(el('p', 'loc-card__note', 'No records for this locality in the selected period.'));
+    }
+
+    if (HARM.length) {
+      var top = e.harm.map(function (c, i) { return { i: i, c: c }; }).filter(function (x) { return x.c > 0; })
+        .sort(function (a, b) { return b.c - a.c; }).slice(0, 5);
+      if (top.length) {
+        var box = el('div', 'loc-card__harm');
+        box.appendChild(el('span', 'label', 'Most frequent harm types'));
+        var max = top[0].c;
+        top.forEach(function (x) {
+          var row = el('div', 'loc-card__harm-row');
+          row.appendChild(el('span', 'loc-card__harm-name', harmLabel(x.i)));
+          var bar = el('span', 'tl-row__bar'); var fill = el('span', 'tl-row__fill'); fill.style.width = (x.c / max * 100) + '%';
+          bar.appendChild(fill); row.appendChild(bar);
+          row.appendChild(el('span', 'loc-card__harm-n', fmt(x.c)));
+          box.appendChild(row);
+        });
+        wrap.appendChild(box);
+      }
+    }
+
+    var t = localityTrend(e.key);
+    var trend = el('p', 'loc-card__trend');
+    trend.textContent = fmt(t.recent) + ' in the last ' + WATCH_DAYS + ' complete days (' + fmtShort(W.r0 + 1) + ' – ' + fmtShort(W.r1) +
+      '), against ' + fmt(t.prior) + ' in the ' + WATCH_DAYS + ' days before. All periods, current filters.';
+    wrap.appendChild(trend);
+
+    if (e.approx) wrap.appendChild(el('p', 'loc-card__note', 'Placed at a governorate or city centre by the source. The exact locations are not known.'));
+
+    var btn = el('button', 'ps-btn ps-btn--secondary loc-card__btn', 'Show these records'); btn.type = 'button';
+    btn.addEventListener('click', function () {
+      map.closePopup();
+      if (!S.inView) { S.inView = true; $('#in-view').checked = true; }
+      map.setView([e.lat, e.lng], Math.max(map.getZoom(), 14), { animate: !REDUCED_MOTION });
+      var list = $('#records'); if (list) list.focus({ preventScroll: true });
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+
+  function fmtShort(day) { var d = dateOfDay(day); return +d.slice(8, 10) + ' ' + MONTH_ABBR[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
 
   var markerColors = null;
   function markerFor(r) {
@@ -724,7 +1019,19 @@
         '<span class="label">Incident density</span>' +
         '<div class="map-legend__ramp"></div>' +
         '<div class="map-legend__scale"><span>Fewer</span><span>More</span></div>' +
-        '<div class="map-legend__note">Fatal incidents weigh more. Switch to points to open individual records.</div>';
+        '<label class="ps-toggle-row map-legend__opt"><input type="checkbox" class="ps-toggle" id="recent-weight"' + (S.recent ? ' checked' : '') + '><span>Weight recent incidents more</span></label>' +
+        '<div class="map-legend__note">Fatal incidents weigh more. ' + (S.recent ? 'An incident counts half as much every ' + HALF_LIFE + ' days. ' : '') +
+        'Records placed at a governorate or city centre are left out.</div>';
+      $('#recent-weight').addEventListener('change', function (e) {
+        S.recent = e.target.checked; renderLegend(); renderMapLayer(); writeHash();
+      });
+    } else if (S.mode === 'localities') {
+      lg.innerHTML =
+        '<span class="label">Share by settlers</span>' +
+        '<ul class="map-legend__items map-legend__items--steps">' +
+        LOC_STEPS.map(function (v, k) { return '<li><span class="dot dot--md" style="background:var(' + v + ')"></span>' + esc(LOC_STEP_LABELS[k]) + '</li>'; }).join('') +
+        '</ul>' +
+        '<div class="map-legend__note">Circle area shows the number of records. Dashed circles are placed at a governorate or city centre. Select a circle for its profile.</div>';
     } else {
       lg.innerHTML =
         '<span class="label">Recorded incident</span>' +
@@ -734,6 +1041,7 @@
         '</ul>' +
         '<div class="map-legend__note">Numbered circles group nearby records. Zoom in to separate them.</div>';
     }
+    lg.setAttribute('aria-hidden', S.mode === 'density' ? 'false' : 'true');
   }
 
   function setModeButtons() {
@@ -746,10 +1054,10 @@
 
   function popupContent(r) {
     var wrap = el('div', 'pop-rec');
-    wrap.appendChild(el('div', 'pop-rec__date', fmtDate(r.d)));
+    wrap.appendChild(el('div', 'pop-rec__date', fmtDate(r.d) + (r.tp >= 2 ? ' · approximate date' : '')));
     wrap.appendChild(el('h3', 'pop-rec__title', r.l));
     wrap.appendChild(el('div', 'pop-rec__place', r.g + ' governorate'));
-    wrap.appendChild(badges(r, 'pop-rec__badges'));
+    wrap.appendChild(badges(r, 'pop-rec__badges', true));
     if (r.n) wrap.appendChild(el('p', 'pop-rec__note', r.n));
     if (r.vt && r.vt.length && D.violation_types) {
       var vt = el('div', 'pop-rec__vt');
@@ -759,14 +1067,39 @@
       vt.appendChild(ul);
       wrap.appendChild(vt);
     }
-    wrap.appendChild(el('div', 'pop-rec__foot', r.lat.toFixed(4) + ', ' + r.lng.toFixed(4) + ' · location as recorded by the source'));
+    var groups = (r.ag || []).map(function (i) { return D.affected_groups && D.affected_groups[i]; }).filter(Boolean);
+    if (groups.length) wrap.appendChild(detailRow('Targeted', groups.join(', ')));
+    var outlets = (r.o || []).map(function (i) { return D.outlets && D.outlets[i]; }).filter(Boolean);
+    if (outlets.length) wrap.appendChild(detailRow('Reported by', outlets.join('; ')));
+    var foot = [];
+    if (r.id) foot.push('ACLED ' + r.id);
+    if (r.a && r.s === 0) foot.push('added ' + fmtDate(r.a));
+    foot.push(r._approx ? 'approximate location: placed at a governorate or city centre' : r.lat.toFixed(4) + ', ' + r.lng.toFixed(4) + ' as recorded by the source');
+    wrap.appendChild(el('div', 'pop-rec__foot', foot.join(' · ')));
     return wrap;
   }
 
-  function badges(r, cls) {
+  function detailRow(k, v) {
+    var row = el('div', 'pop-rec__detail');
+    row.appendChild(el('span', 'label', k));
+    row.appendChild(el('span', null, v));
+    return row;
+  }
+
+  // full = popup (every harm type); otherwise the list item shows two and a count.
+  function badges(r, cls, full) {
     var b = el('div', cls);
     b.appendChild(el('span', 'ps-badge' + (r.p === 1 ? ' ps-badge--accent' : ''), perpName(r.p)));
+    if (r.jm) b.appendChild(el('span', 'ps-badge', r.p === 1 ? 'With Israeli forces' : 'With settlers'));
     if (r.f > 0) b.appendChild(el('span', 'ps-badge ps-badge--fatal', r.f + ' killed'));
+    if (r._new) b.appendChild(el('span', 'ps-badge ps-badge--new', 'New'));
+    if (HARM.length) {
+      var hs = harmList(r._h).filter(function (i) { return HARM[i].code !== 'killing'; });
+      var limit = full ? hs.length : 2;
+      hs.slice(0, limit).forEach(function (i) { b.appendChild(el('span', 'ps-badge ps-badge--harm', harmLabel(i))); });
+      if (hs.length > limit) b.appendChild(el('span', 'ps-badge ps-badge--harm', '+' + (hs.length - limit)));
+    }
+    if (r._approx && full) b.appendChild(el('span', 'ps-badge ps-badge--source', 'Approximate location'));
     b.appendChild(el('span', 'ps-badge ps-badge--source', D.sources[r.s] ? D.sources[r.s].code : '—'));
     return b;
   }
@@ -817,6 +1150,7 @@
     var rows = V.inView.slice();
     if (S.sort === 'old') rows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
     else if (S.sort === 'fatal') rows.sort(function (a, b) { return (b.f - a.f) || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0); });
+    else if (S.sort === 'added') rows.sort(function (a, b) { var x = a.a || '', y = b.a || ''; return x < y ? 1 : x > y ? -1 : (a.d < b.d ? 1 : a.d > b.d ? -1 : 0); });
     else rows.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
     return rows;
   }
@@ -935,6 +1269,11 @@
       parts.push('<line class="trend__edge" x1="' + (Math.round(bx) + 0.5) + '" x2="' + (Math.round(bx) + 0.5) + '" y1="' + m.t + '" y2="' + (m.t + ph) + '"/>');
       parts.push('<line class="trend__edge" x1="' + (Math.round(bx + bwid) - 0.5) + '" x2="' + (Math.round(bx + bwid) - 0.5) + '" y1="' + m.t + '" y2="' + (m.t + ph) + '"/>');
     }
+    if (PROV_MI <= LAST_MI) {
+      var px = m.l + PROV_MI * slot;
+      parts.push('<rect class="trend__prov" x="' + px + '" y="' + m.t + '" width="' + (W - m.r - px) + '" height="' + ph + '"/>');
+      parts.push('<text class="trend__prov-label" x="' + (W - m.r - 4) + '" y="' + (m.t + 12) + '" text-anchor="end">Still being reported</text>');
+    }
     parts.push('<rect class="trend__hover" id="trend-hover" x="0" y="' + m.t + '" width="' + slot + '" height="' + ph + '" opacity="0"/>');
 
     // bars: settlers anchor the baseline; a 2px surface gap separates segments
@@ -989,6 +1328,7 @@
     for (var q = a; q <= b; q++) sumSel += totals[q];
     var desc = 'Stacked monthly columns of recorded incidents from ' + monthLabel(0) + ' to ' + monthLabel(LAST_MI) +
       ', split into settlers, Israeli military, and police, private security and unidentified actors. ' +
+      (PROV_MI <= LAST_MI ? 'Months from ' + monthLabel(PROV_MI) + ' are still being reported. ' : '') +
       'The highest month is ' + monthLabel(peak) + ' with ' + plural(totals[peak], 'record', 'records') + '. ' +
       'The selected period, ' + periodSpan() + ', holds ' + plural(sumSel, 'record', 'records') + '. A table of monthly counts follows the chart.';
 
@@ -1066,6 +1406,7 @@
     var fk = el('span', 'trend__tip-key'); fk.style.background = 'var(--mark-fatal)';
     fr.appendChild(fk); fr.appendChild(el('strong', null, fmt(row[3]))); fr.appendChild(el('span', null, 'Reported fatalities'));
     tip.appendChild(fr);
+    if (i >= PROV_MI) tip.appendChild(el('div', 'trend__tip-note', 'Still being reported: this count will rise.'));
     tip.hidden = false;
     var wrap = $('#trend').getBoundingClientRect();
     var bx = g.m.l + (i + 0.5) * g.slot;
@@ -1095,11 +1436,127 @@
     Object.keys(years).sort().reverse().forEach(function (y) {
       var row = years[y], sum = 0;
       html += '<tr><th scope="row">' + y + '</th>';
-      row.forEach(function (v) { if (v != null) sum += v; html += '<td>' + (v == null ? '' : fmt(v)) + '</td>'; });
+      row.forEach(function (v, mo) {
+        if (v != null) sum += v;
+        var prov = v != null && miOf(y + '-' + (mo < 9 ? '0' : '') + (mo + 1)) >= PROV_MI;
+        html += '<td' + (prov ? ' class="is-prov"' : '') + '>' + (v == null ? '' : fmt(v) + (prov ? '*' : '')) + '</td>';
+      });
       html += '<td class="is-total">' + fmt(sum) + '</td></tr>';
     });
     html += '</tbody></table>';
+    if (PROV_MI <= LAST_MI) html += '<p class="hint table-view__note">* Still being reported: sources publish with a delay, so these counts will rise.</p>';
     $('#trend-table').innerHTML = html;
+  }
+
+  /* ───────────────────────────── watchlist ─────────────────────────────
+     Localities ranked on the last WATCH_DAYS complete days (the reporting lag
+     is left out) against the WATCH_DAYS before. Follows every filter except
+     the period, which the fixed windows replace. */
+
+  function tallyWatch(watch, r) {
+    var e = watch.get(r._key);
+    if (!e) {
+      e = { key: r._key, l: r.l, g: r.g, n: 0, lat: 0, lng: 0, approx: true, last: '',
+            recent: 0, prior: 0, hist: 0, settlers: 0, harm: new Array(HARM.length).fill(0) };
+      watch.set(r._key, e);
+    }
+    e.n++; e.lat += r.lat; e.lng += r.lng;
+    if (!r._approx) e.approx = false;
+    if (r.d > e.last) e.last = r.d;
+    var d = r._day;
+    if (d > W.r0 && d <= W.r1) {
+      e.recent++;
+      if (r.p === 1) e.settlers++;
+      for (var hb = 0; hb < HARM.length; hb++) if (r._h & (1 << hb)) e.harm[hb]++;
+    } else if (d > W.p0 && d <= W.p1) e.prior++;
+    if (d > W.h0 && d <= W.r0) e.hist++;
+  }
+
+  function finishWatch(watch) {
+    V.watchByKey = watch;
+    var out = [];
+    watch.forEach(function (e) {
+      if (!e.recent && !e.prior) return;
+      out.push({ key: e.key, l: e.l, g: e.g, lat: e.lat / e.n, lng: e.lng / e.n, approx: e.approx, last: e.last,
+                 recent: e.recent, prior: e.prior, hist: e.hist, settlers: e.settlers, harm: e.harm, n: e.n });
+    });
+    return out;
+  }
+
+  function renderWatch() {
+    var box = $('#watch');
+    if (!box) return;
+    $('#watch-meta').textContent = fmtShort(W.r0 + 1) + ' – ' + fmtShort(W.r1) + ' against ' + fmtShort(W.p0 + 1) + ' – ' + fmtShort(W.p1);
+    $all('#watch-sort .ps-seg__btn').forEach(function (b) {
+      var on = b.dataset.sort === S.watchSort;
+      b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', String(on));
+    });
+
+    var rows = V.watch.slice();
+    if (S.watchSort === 'new') rows = rows.filter(function (e) { return e.recent > 0 && e.hist === 0; });
+    else if (S.watchSort === 'rise') rows = rows.filter(function (e) { return e.recent > e.prior; });
+    else rows = rows.filter(function (e) { return e.recent > 0; });
+    rows.sort(S.watchSort === 'rise'
+      ? function (a, b) { return (b.recent - b.prior) - (a.recent - a.prior) || b.recent - a.recent; }
+      : function (a, b) { return b.recent - a.recent || (b.recent - b.prior) - (a.recent - a.prior); });
+
+    var body = $('#watch-body');
+    body.innerHTML = '';
+    var shown = Math.min(S.watchShown, rows.length);
+    if (!rows.length) {
+      var tr = document.createElement('tr');
+      var td = el('td', 'watch__empty', S.watchSort === 'new'
+        ? 'No locality in these filters has records in this window and none in the year before it.'
+        : S.watchSort === 'rise' ? 'No locality in these filters has more records than in the 90 days before.'
+        : 'No records in this window for the current filters.');
+      td.colSpan = 7; tr.appendChild(td); body.appendChild(tr);
+    }
+    for (var i = 0; i < shown; i++) body.appendChild(watchRow(rows[i]));
+    var more = $('#watch-more');
+    var remaining = rows.length - shown;
+    more.hidden = remaining <= 0;
+    more.textContent = 'Show ' + Math.min(WATCH_PAGE, remaining) + ' more of ' + fmt(remaining);
+    $('#watch-count').textContent = rows.length ? plural(rows.length, 'locality', 'localities') : '';
+  }
+
+  function watchRow(e) {
+    var tr = document.createElement('tr');
+    var th = document.createElement('th'); th.scope = 'row';
+    var b = el('button', 'watch__loc'); b.type = 'button';
+    b.appendChild(el('span', 'watch__name', e.l));
+    b.appendChild(el('span', 'watch__gov', e.g + (e.approx ? ' · approximate location' : '')));
+    b.setAttribute('aria-label', 'Show ' + e.l + ' on the map');
+    b.addEventListener('click', function () {
+      if (S.mode !== 'localities') { S.mode = 'localities'; setModeButtons(); renderLegend(); renderMapLayer(); writeHash(); }
+      var loc = aggregateLocalities(V.filtered.filter(function (r) { return r._key === e.key; }))[0];
+      $('.map-panel').scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
+      openLocality(loc || { key: e.key, l: e.l, g: e.g, lat: e.lat, lng: e.lng, n: 0, settlers: 0, fat: 0, last: '', approx: e.approx, harm: new Array(HARM.length).fill(0) }, { fly: true });
+    });
+    th.appendChild(b); tr.appendChild(th);
+
+    tr.appendChild(el('td', 'is-num', fmt(e.recent)));
+    tr.appendChild(el('td', 'is-num', fmt(e.prior)));
+    var diff = e.recent - e.prior;
+    var ch = el('td', 'is-num watch__change' + (diff > 0 ? ' is-up' : diff < 0 ? ' is-down' : ''));
+    if (diff) ch.insertAdjacentHTML('beforeend', svgIcon(diff > 0 ? 'arrowUp' : 'arrowDown'));
+    ch.appendChild(el('span', null, (diff > 0 ? '+' : '') + fmt(diff)));
+    if (e.recent && !e.hist) ch.appendChild(el('span', 'ps-badge ps-badge--new watch__first', 'None in prior year'));
+    tr.appendChild(ch);
+    tr.appendChild(el('td', 'is-num', e.recent ? share(e.settlers, e.recent) : '—'));
+    var harmTd = el('td', 'watch__harm');
+    if (!HARM.length) harmTd = null;
+    else if (e.recent) {
+      e.harm.map(function (c, i) { return { i: i, c: c }; })
+        .filter(function (x) { return x.c > 0 && HARM[x.i].code !== 'other'; })
+        .sort(function (a, b) { return b.c - a.c; }).slice(0, 2)
+        .forEach(function (x) { harmTd.appendChild(el('span', null, harmLabel(x.i) + ' (' + fmt(x.c) + ')')); });
+    }
+    if (harmTd) {
+      if (!harmTd.childNodes.length) harmTd.textContent = '—';
+      tr.appendChild(harmTd);
+    }
+    tr.appendChild(el('td', 'watch__date', e.last ? fmtDate(e.last) : '—'));
+    return tr;
   }
 
   /* ───────────────────────────── breakdown ───────────────────────────── */
@@ -1136,6 +1593,21 @@
         }
       };
     });
+
+    // harm types
+    if (HARM.length) {
+      var byH = new Array(HARM.length).fill(0);
+      for (var hi = 0; hi < n; hi++) for (var hb = 0; hb < HARM.length; hb++) if (rows[hi]._h & (1 << hb)) byH[hb]++;
+      var harmRows = byH.map(function (c, i) { return { i: i, c: c }; }).filter(function (x) { return x.c > 0; }).sort(function (a, b) { return b.c - a.c; });
+      fillToplist('#bd-harm', harmRows, function (x) {
+        var only = S.harms.size === 1 && S.harms.has(x.i);
+        return {
+          name: harmLabel(x.i), count: x.c, countText: fmt(x.c) + ' · ' + share(x.c, n), active: only,
+          label: only ? 'Show all harm types' : 'Show only ' + harmLabel(x.i),
+          onClick: function () { S.harms = only ? allSet(HARM.length) : new Set([x.i]); applySoon(0); }
+        };
+      });
+    }
 
     // governorates
     var govRows = byG.map(function (c, i) { return { i: i, c: c }; }).filter(function (x) { return x.c > 0; }).sort(function (a, b) { return b.c - a.c; });
@@ -1209,6 +1681,7 @@
     S.perps = allSet(D.perpetrators.length);
     S.govs = allSet(D.governorates.length);
     S.srcs = allSet(D.sources.length);
+    S.harms = allSet(HARM.length);
     S.fatal = false; $('#f-fatal').checked = false;
     S.q = ''; $('#q').value = ''; $('#q-clear').hidden = true;
     apply(false);
@@ -1260,6 +1733,7 @@
       b.addEventListener('click', function () {
         if (S.mode === b.dataset.mode) return;
         S.mode = b.dataset.mode;
+        map.closePopup();
         setModeButtons();
         renderLegend();
         renderMapLayer();
@@ -1292,6 +1766,12 @@
 
     // Trend table
     $('#trend-table-wrap').addEventListener('toggle', renderTable);
+
+    // Watchlist
+    $all('#watch-sort .ps-seg__btn').forEach(function (b) {
+      b.addEventListener('click', function () { S.watchSort = b.dataset.sort; S.watchShown = WATCH_PAGE; renderWatch(); });
+    });
+    $('#watch-more').addEventListener('click', function () { S.watchShown += WATCH_PAGE; renderWatch(); });
 
     // Copy link
     $('#copy-link').addEventListener('click', copyLink);
