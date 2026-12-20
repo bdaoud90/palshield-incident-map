@@ -3,1282 +3,282 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>West Bank Incident Tracker — PALSHIELD</title>
-<meta name="description" content="Geographic record of documented settler and Israeli military violence against Palestinian civilians in the West Bank.">
+<title>West Bank civilian harm tracker — PALSHIELD</title>
+<meta name="description" content="Recorded incidents of violence by Israeli settlers, military and police against Palestinian civilians in the West Bank, from ACLED and Masafer Yatta field documentation.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Public+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
-
-<style>
-/* Dark basemap from standard OSM tiles (no API key). */
-.leaflet-tile.basemap-dark {
-  filter: invert(1) hue-rotate(180deg) brightness(0.75) contrast(0.9) saturate(0.35);
-}
-:root {
-  --bg:           #1D1D1D;
-  --surface:      #110910;
-  --surface-2:    #190D18;
-  --ink:          #EEE5EC;
-  --ink-muted:    #988090;
-  --ink-soft:     #5C4458;
-  --border:       #2C1028;
-  --border-soft:  #1F0B1C;
-  --primary:      #66023C;
-  --primary-light: #8C0F54;
-  --primary-bright: #B01868;
-  --primary-dim:  rgba(102,2,60,0.14);
-  --earth:        #7A5C40;
-  --alert:        #C03535;
-  --alert-soft:   #E04848;
-
-  --serif: 'Cormorant Garamond', Georgia, serif;
-  --sans:  'Public Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --mono:  'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
-  --shadow:    0 4px 16px rgba(0,0,0,0.5);
-  --shadow-lg: 0 16px 48px rgba(0,0,0,0.7);
-}
-
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; overflow-x: hidden; }
-body {
-  font-family: var(--sans);
-  font-size: 15px;
-  line-height: 1.55;
-  color: var(--ink);
-  background: var(--bg);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-
-
-/* ─────────────────  MAIN GRID  ───────────────── */
-.main {
-  max-width: 1480px; margin: 0 auto;
-  padding: 0px 20px 40px;
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 24px;
-}
-@media (max-width: 980px) {
-  .main { grid-template-columns: 1fr; }
-  .filters { position: relative; top: 0; max-height: none; }
-}
-
-/* ─────────────────  FILTERS  ───────────────── */
-.filters {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 22px 22px 28px;
-  position: sticky; top: 0;
-  max-height: 100vh;
-  overflow-y: auto;
-  align-self: start;
-}
-.filters__header {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-bottom: 22px; padding-bottom: 14px;
-  border-bottom: 1px solid var(--border-soft);
-}
-.filters__title {
-  font-family: var(--mono);
-  font-size: 11px; letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--primary-bright);
-  margin: 0;
-}
-.filters__reset {
-  background: none; border: none;
-  font-family: var(--sans); font-size: 12px;
-  color: var(--ink-muted); cursor: pointer;
-  text-decoration: underline; text-underline-offset: 3px;
-  padding: 0;
-}
-.filters__reset:hover { color: var(--alert-soft); }
-
-.filter-group { margin-bottom: 22px; }
-.filter-group__label {
-  display: block;
-  font-family: var(--mono);
-  font-size: 10px; letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
-  margin-bottom: 10px;
-}
-.filter-group__hint {
-  font-size: 11px; color: var(--ink-soft);
-  margin-top: 4px;
-}
-
-/* Year range slider */
-.year-range {
-  display: flex; flex-direction: column; gap: 8px;
-}
-.year-range__values {
-  display: flex; justify-content: space-between;
-  font-family: var(--mono); font-size: 13px;
-  color: var(--ink);
-}
-.year-range__values strong { color: var(--primary); font-weight: 600; }
-.year-range__sliders { position: relative; height: 32px; }
-.year-range__sliders input[type="range"] {
-  position: absolute; left: 0; right: 0; top: 12px;
-  width: 100%; height: 4px;
-  appearance: none; -webkit-appearance: none;
-  background: transparent; outline: none;
-  pointer-events: none;
-}
-.year-range__sliders input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none;
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--primary);
-  border: 2px solid var(--surface);
-  box-shadow: 0 0 0 1px var(--primary);
-  cursor: pointer; pointer-events: auto;
-  margin-top: -6px;
-}
-.year-range__sliders input[type="range"]::-moz-range-thumb {
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--primary); border: 2px solid var(--surface);
-  box-shadow: 0 0 0 1px var(--primary);
-  cursor: pointer; pointer-events: auto;
-}
-.year-range__sliders input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--primary-bright);
-}
-.year-range__sliders input[type="range"]:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px var(--primary-bright);
-}
-.year-range__track {
-  position: absolute; left: 0; right: 0; top: 14px;
-  height: 2px; background: var(--border);
-}
-.year-range__track--active {
-  background: var(--primary);
-}
-
-/* Checkboxes */
-.checklist {
-  display: flex; flex-direction: column; gap: 6px;
-}
-.checklist__item {
-  display: flex; align-items: center; gap: 9px;
-  cursor: pointer;
-  font-size: 13px;
-  padding: 4px 0;
-  user-select: none;
-}
-.checklist__item input {
-  appearance: none; -webkit-appearance: none;
-  width: 14px; height: 14px;
-  border: 1.5px solid var(--border);
-  background: var(--surface);
-  cursor: pointer;
-  position: relative;
-  flex-shrink: 0;
-  transition: all 0.15s;
-}
-.checklist__item input:checked {
-  background: var(--primary);
-  border-color: var(--primary);
-}
-.checklist__item input:checked::after {
-  content: '';
-  position: absolute;
-  left: 3px; top: 0px;
-  width: 4px; height: 8px;
-  border: solid var(--surface);
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.checklist__item input:focus-visible { outline: 2px solid var(--primary-bright); outline-offset: 2px; }
-.checklist__item:hover input:not(:checked) { border-color: var(--primary-bright); }
-.checklist__count {
-  margin-left: auto;
-  font-family: var(--mono); font-size: 11px;
-  color: var(--ink-soft);
-}
-
-/* Toggle (fatalities-only) */
-.toggle {
-  display: flex; align-items: center; gap: 10px;
-  cursor: pointer; user-select: none;
-  font-size: 13px;
-}
-.toggle input {
-  appearance: none; -webkit-appearance: none;
-  width: 30px; height: 16px;
-  background: var(--border);
-  border-radius: 8px;
-  cursor: pointer;
-  position: relative;
-  transition: background 0.2s;
-  flex-shrink: 0;
-}
-.toggle input::after {
-  content: '';
-  position: absolute;
-  left: 2px; top: 2px;
-  width: 12px; height: 12px;
-  background: var(--surface);
-  border-radius: 50%;
-  transition: transform 0.2s;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
-}
-.toggle input:checked {
-  background: var(--alert);
-}
-.toggle input:checked::after {
-  transform: translateX(14px);
-}
-.toggle input:focus-visible { outline: 2px solid var(--primary-bright); outline-offset: 2px; }
-
-/* Map layer toggle */
-.layer-toggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--border);
-  margin-top: 8px;
-}
-.layer-toggle button {
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.12em; text-transform: uppercase;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: none; cursor: pointer;
-  color: var(--ink-muted);
-  transition: all 0.15s;
-}
-.layer-toggle button + button { border-left: 1px solid var(--border); }
-.layer-toggle button.is-active {
-  background: var(--primary); color: var(--ink);
-}
-.layer-toggle button:hover:not(.is-active) {
-  background: var(--surface-2); color: var(--ink);
-}
-
-/* ─────────────────  CONTENT COLUMN  ───────────────── */
-.content {
-  display: flex; flex-direction: column; gap: 24px;
-  min-width: 0;
-}
-
-/* Map */
-.map-wrap {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  position: relative;
-}
-.map {
-  height: 620px;
-  background: #E8E5DD;
-}
-.map-legend {
-  position: absolute;
-  bottom: 18px; left: 18px;
-  background: rgba(19,23,16,0.95);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--border);
-  padding: 12px 14px;
-  z-index: 500;
-  font-size: 11px;
-  max-width: 220px;
-}
-.map-legend__title {
-  font-family: var(--mono);
-  font-size: 10px; letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
-  margin-bottom: 8px;
-}
-.map-legend__gradient {
-  height: 8px;
-  background: linear-gradient(to right,
-    rgba(255,237,160,0.6),
-    #FED976,
-    #FEB24C,
-    #FD8D3C,
-    #FC4E2A,
-    #B61E12);
-  margin-bottom: 6px;
-}
-.map-legend__scale {
-  display: flex; justify-content: space-between;
-  font-family: var(--mono); font-size: 10px;
-  color: var(--ink-muted);
-}
-.map-legend__items {
-  display: flex; flex-direction: column; gap: 5px;
-  margin-top: 10px; padding-top: 10px;
-  border-top: 1px solid var(--border-soft);
-}
-.map-legend__item {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 11px;
-}
-.map-legend__dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0,0,0,0.15);
-}
-.map-loading {
-  position: absolute; inset: 0;
-  display: grid; place-items: center;
-  background: var(--surface);
-  z-index: 600;
-  font-family: var(--mono); font-size: 12px;
-  color: var(--primary-bright);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.map-loading.is-hidden { display: none; }
-
-/* Popup (Leaflet override) */
-.leaflet-popup-content-wrapper {
-  border-radius: 0 !important;
-  background: #1A2014 !important;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg) !important;
-}
-.leaflet-popup-tip { background: #1A2014 !important; }
-.leaflet-popup-content { margin: 16px 18px !important; font-family: var(--sans); color: var(--ink); }
-.incident-popup__date {
-  font-family: var(--mono); font-size: 11px;
-  color: var(--primary); letter-spacing: 0.08em;
-  margin-bottom: 4px;
-}
-.incident-popup__title {
-  font-family: var(--serif); font-size: 17px; font-weight: 600;
-  margin: 0 0 8px; line-height: 1.2;
-}
-.incident-popup__meta {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin-bottom: 10px;
-}
-.tag {
-  font-family: var(--mono); font-size: 9.5px;
-  letter-spacing: 0.1em; text-transform: uppercase;
-  padding: 3px 7px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--ink-muted);
-}
-.tag--perp-0 { background: rgba(92,138,56,0.15); color: #B01868; border-color: rgba(102,2,60,0.25); }
-.tag--perp-1 { background: rgba(160,120,72,0.15); color: #C89558; border-color: rgba(232,160,64,0.25); }
-.tag--perp-2 { background: rgba(102,2,60,0.12); color: var(--primary-bright); border-color: rgba(102,2,60,0.20); }
-.tag--perp-3, .tag--perp-4 { background: rgba(143,154,134,0.10); color: var(--ink-muted); }
-.tag--fatal { background: rgba(192,57,43,0.15); color: #E05545; border-color: rgba(192,53,53,0.25); }
-.tag--source { background: var(--surface); }
-.incident-popup__notes {
-  font-size: 12.5px; line-height: 1.5;
-  color: var(--ink); margin: 0;
-  max-height: 200px; overflow-y: auto;
-}
-.incident-popup__violations {
-  margin-top: 8px; font-size: 11px;
-  color: var(--ink-muted);
-}
-.incident-popup__violations strong {
-  display: block; font-family: var(--mono); font-size: 10px;
-  text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--ink-soft); margin-bottom: 4px;
-}
-.incident-popup__violations ul {
-  margin: 0; padding-left: 18px;
-}
-
-/* Cluster icon override */
-.marker-cluster-small div { background-color: rgba(102,2,60,0.85) !important; color: #EEE9E0 !important; }
-.marker-cluster-small { background-color: rgba(102,2,60,0.25) !important; }
-.marker-cluster-medium div { background-color: rgba(232,160,64,0.85) !important; color: #EEE9E0 !important; }
-.marker-cluster-medium { background-color: rgba(232,160,64,0.25) !important; }
-.marker-cluster-large div { background-color: rgba(192,53,53,0.90) !important; color: #EEE9E0 !important; }
-.marker-cluster-large { background-color: rgba(192,53,53,0.25) !important; }
-.marker-cluster div { font-family: var(--mono); font-weight: 500; }
-
-/* ─────────────────  STATS PANEL  ───────────────── */
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 1px;
-  background: var(--border);
-  border: 1px solid var(--border);
-}
-.stat {
-  background: var(--surface);
-  padding: 18px 20px;
-}
-.stat__label {
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-soft); margin-bottom: 8px;
-}
-.stat__value {
-  font-family: var(--serif); font-size: 26px;
-  font-weight: 500; color: var(--ink); line-height: 1.1;
-}
-.stat__sub {
-  font-size: 12px; color: var(--ink-muted);
-  margin-top: 4px;
-}
-
-/* ─────────────────  TREND CHART  ───────────────── */
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 24px 28px;
-}
-.panel__header {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-bottom: 18px; padding-bottom: 14px;
-  border-bottom: 1px solid var(--border-soft);
-  gap: 16px; flex-wrap: wrap;
-}
-.panel__title {
-  font-family: var(--serif); font-size: 22px;
-  font-weight: 500; margin: 0;
-}
-.panel__sub {
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-muted);
-}
-.chart-wrap { position: relative; height: 280px; }
-
-/* Top-locations list */
-.top-list {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 24px;
-}
-@media (max-width: 700px) { .top-list { grid-template-columns: 1fr; } }
-.top-list__col h3 {
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-muted); margin: 0 0 10px;
-}
-.top-list__row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border-soft);
-  font-size: 13px;
-  align-items: center;
-}
-.top-list__row:last-child { border-bottom: none; }
-.top-list__row__bar {
-  width: 60px; height: 4px;
-  background: var(--surface-2);
-  position: relative;
-}
-.top-list__row__bar__fill {
-  position: absolute; left: 0; top: 0; height: 100%;
-  background: var(--primary);
-}
-.top-list__row__count {
-  font-family: var(--mono); font-size: 12px;
-  color: var(--ink-muted); min-width: 40px; text-align: right;
-}
-
-/* ─────────────────  METHODOLOGY  ───────────────── */
-.methodology {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 32px;
-  padding: 32px 28px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-@media (max-width: 700px) { .methodology { grid-template-columns: 1fr; } }
-.methodology__heading {
-  font-family: var(--serif); font-size: 24px;
-  font-weight: 500; margin: 0;
-  color: var(--primary-bright);
-}
-.methodology__heading-sub {
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-soft); margin-top: 4px;
-}
-.methodology__body {
-  font-size: 13.5px; line-height: 1.65;
-  color: var(--ink-muted);
-}
-.methodology__body p { margin: 0 0 12px; }
-.methodology__body p:last-child { margin-bottom: 0; }
-.methodology__body strong { color: var(--ink); font-weight: 600; }
-.methodology__body a { color: var(--primary-bright); }
-.methodology__sources {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  font-family: var(--mono); font-size: 11px;
-  color: var(--ink-soft); line-height: 1.7;
-}
-
-
-/* ─────────────────  EMBED STATUS BAR  ───────────────── */
-.embed-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 20px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  font-family: var(--mono); font-size: 10px;
-  letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--ink-soft);
-  flex-wrap: wrap; gap: 8px;
-}
-.embed-bar__live {
-  display: flex; align-items: center; gap: 7px;
-  color: var(--ink-muted);
-}
-.embed-bar__dot {
-  width: 5px; height: 5px; border-radius: 50%;
-  background: var(--primary-bright);
-  box-shadow: 0 0 0 3px rgba(176,24,104,0.15);
-  animation: pulse 2.4s ease-in-out infinite;
-}
-.embed-bar__link { color: var(--primary-bright); text-decoration: none; }
-.embed-bar__link:hover { text-decoration: underline; }
-
-/* Stale-data warning state (set by JS when the dataset is >3 days old) */
-.embed-bar__live.is-stale { color: var(--alert-soft); }
-.embed-bar__live.is-stale .embed-bar__dot {
-  background: var(--alert);
-  box-shadow: 0 0 0 3px rgba(192,53,53,0.18);
-  animation: none;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.35; }
-}
-
-/* ─────────────────  ERROR / EMPTY STATES  ───────────────── */
-.error-state {
-  margin: 16px 20px;
-  padding: 14px 18px;
-  background: rgba(192,53,53,0.12);
-  border: 1px solid var(--alert);
-  color: var(--alert-soft);
-  font-size: 13px;
-  line-height: 1.5;
-  font-family: var(--sans);
-}
-.error-state code {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink);
-  background: var(--surface-2);
-  padding: 1px 5px;
-}
-.no-data {
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-style: italic;
-  padding: 10px 0;
-}
-
-</style>
+<!-- Everything except the OpenStreetMap tiles is served from this repository:
+     no font, script or stylesheet CDN sees the visitor. -->
+<link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="vendor/leaflet.markercluster/MarkerCluster.css">
+<link rel="stylesheet" href="assets/tokens.css?v=3">
+<link rel="stylesheet" href="assets/app.css?v=3">
+<script>
+  // Theme and embed flags are read before first paint so the page never flashes the wrong mode.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    document.documentElement.setAttribute('data-theme', q.get('theme') === 'dark' ? 'dark' : 'light');
+    if (q.get('embed') === '1') document.documentElement.setAttribute('data-embed', '1');
+  })();
+</script>
 </head>
 <body>
+<a class="skip-link" href="#records">Skip to the records list</a>
 
-<div class="embed-bar">
-  <div class="embed-bar__live">
-    <span class="embed-bar__dot"></span>
-    <span id="updated-label">West Bank Civilian Harm Tracker</span>
+<header class="topbar">
+  <div class="topbar__brand">
+    <a class="wordmark" href="https://palshield.org" target="_blank" rel="noopener">PALSHIELD</a>
+    <span class="topbar__rule" aria-hidden="true"></span>
+    <span class="topbar__product">West Bank civilian harm tracker</span>
   </div>
-  <span>
-    <a class="embed-bar__link" href="https://palshield.org" target="_blank" rel="noopener">palshield.org</a>
-    &nbsp;·&nbsp;
-    <a class="embed-bar__link" href="https://www.zeffy.com/en-US/donation-form/support-palshield-protecting-palestinian-communities" target="_blank" rel="noopener">Donate</a>
-  </span>
-</div>
+  <div class="status" id="status" role="status">
+    <span class="status__dot" aria-hidden="true"></span>
+    <span id="status-text">Loading records</span>
+  </div>
+  <nav class="topbar__actions" aria-label="Tracker actions">
+    <a class="ps-btn ps-btn--tertiary topbar__method" href="#methodology">Methodology</a>
+    <button type="button" class="ps-btn ps-btn--secondary" id="copy-link">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></svg>
+      <span id="copy-link-label">Copy link</span>
+    </button>
+    <a class="ps-btn ps-btn--primary" href="https://www.zeffy.com/en-US/donation-form/support-palshield-protecting-palestinian-communities" target="_blank" rel="noopener">Donate</a>
+  </nav>
+</header>
 
+<div class="alerts" id="alerts"></div>
 
+<section class="intro" aria-labelledby="page-title">
+  <h1 class="intro__title" id="page-title">West Bank civilian harm tracker</h1>
+  <p class="intro__dek">Recorded incidents of violence by Israeli settlers, military, police and private security against Palestinian civilians in the West Bank, including East Jerusalem, since 2016. Records come from ACLED and Masafer Yatta field documentation. These counts are a floor, not a ceiling: many incidents are never documented.</p>
+</section>
 
-<main class="main">
-  <aside class="filters" aria-label="Filters">
-    <div class="filters__header">
-      <h2 class="filters__title">Filters</h2>
-      <button class="filters__reset" id="reset-filters">Reset all</button>
+<!-- FILTER BAR — scopes every number, map layer and chart below it. -->
+<div class="fbar" id="fbar" role="search" aria-label="Filter records">
+  <div class="fbar__inner">
+    <div class="search">
+      <label class="visually-hidden" for="q">Search records</label>
+      <svg class="icon search__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+      <input type="text" id="q" class="ps-input search__input" placeholder="Locality or keyword" autocomplete="off" spellcheck="false" list="localities" enterkeyhint="search">
+      <button type="button" class="search__clear" id="q-clear" aria-label="Clear search" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+      <datalist id="localities"></datalist>
     </div>
 
-    <div class="filter-group">
-      <label class="filter-group__label">Date range</label>
-      <div class="year-range">
-        <div class="year-range__values">
-          <span>From <strong id="year-from-label">2016</strong></span>
-          <span>To <strong id="year-to-label">2026</strong></span>
-        </div>
-        <div class="year-range__sliders">
-          <div class="year-range__track"></div>
-          <div class="year-range__track year-range__track--active" id="year-track-active"></div>
-          <input type="range" id="year-from" min="2016" max="2026" value="2016" step="1" aria-label="From year">
-          <input type="range" id="year-to"   min="2016" max="2026" value="2026" step="1" aria-label="To year">
+    <div class="fbar__facets">
+      <div class="fpop" data-facet="period">
+        <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-period" aria-haspopup="dialog">
+          <span class="fbtn__k">Period</span><span class="fbtn__v" data-value>All records</span>
+          <svg class="icon fbtn__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="pop pop--period" id="pop-period" role="dialog" aria-label="Choose a period" hidden>
+          <ul class="preset-list" id="period-presets"></ul>
+          <div class="pop__section">
+            <span class="label">Year</span>
+            <div class="year-grid" id="period-years"></div>
+          </div>
+          <div class="pop__section">
+            <span class="label">Custom range</span>
+            <div class="ps-range" id="period-range">
+              <div class="ps-range__values">
+                <span>From <strong id="range-from-label">—</strong></span>
+                <span>To <strong id="range-to-label">—</strong></span>
+              </div>
+              <div class="ps-range__wrap">
+                <div class="ps-range__track"></div>
+                <div class="ps-range__track ps-range__track--active" id="range-active"></div>
+                <input type="range" id="range-from" min="0" max="0" value="0" step="1" aria-label="From month">
+                <input type="range" id="range-to" min="0" max="0" value="0" step="1" aria-label="To month">
+              </div>
+            </div>
+            <p class="hint">You can also drag across the monthly chart.</p>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div class="filter-group">
-      <label class="filter-group__label">Map mode</label>
-      <div class="layer-toggle">
-        <button id="mode-heat"     class="is-active" data-mode="heat">Heatmap</button>
-        <button id="mode-clusters"                   data-mode="clusters">Incidents</button>
+      <div class="fpop" data-facet="perp">
+        <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-perp" aria-haspopup="dialog">
+          <span class="fbtn__k">Perpetrator</span><span class="fbtn__v" data-value>All</span>
+          <svg class="icon fbtn__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="pop" id="pop-perp" role="dialog" aria-label="Filter by perpetrator" hidden></div>
       </div>
-      <div class="filter-group__hint">Heatmap shows density. Incidents shows clickable markers.</div>
-    </div>
 
-    <div class="filter-group">
-      <label class="filter-group__label">Perpetrator</label>
-      <div class="checklist" id="filter-perp"></div>
-    </div>
+      <div class="fpop" data-facet="gov">
+        <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-gov" aria-haspopup="dialog">
+          <span class="fbtn__k">Governorate</span><span class="fbtn__v" data-value>All</span>
+          <svg class="icon fbtn__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="pop" id="pop-gov" role="dialog" aria-label="Filter by governorate" hidden></div>
+      </div>
 
-    <div class="filter-group">
-      <label class="filter-group__label">Governorate</label>
-      <div class="checklist" id="filter-gov"></div>
-    </div>
+      <div class="fpop" data-facet="src">
+        <button type="button" class="fbtn" aria-expanded="false" aria-controls="pop-src" aria-haspopup="dialog">
+          <span class="fbtn__k">Source</span><span class="fbtn__v" data-value>All</span>
+          <svg class="icon fbtn__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="pop" id="pop-src" role="dialog" aria-label="Filter by source" hidden></div>
+      </div>
 
-    <div class="filter-group">
-      <label class="filter-group__label">Data source</label>
-      <div class="checklist" id="filter-source"></div>
-    </div>
-
-    <div class="filter-group">
-      <label class="toggle">
-        <input type="checkbox" id="filter-fatal">
+      <label class="ps-toggle-row fbar__fatal">
+        <input type="checkbox" class="ps-toggle ps-toggle--alert" id="f-fatal">
         <span>Fatal incidents only</span>
       </label>
     </div>
-  </aside>
 
-  <div class="content">
-    <div class="stats" id="stats-panel"></div>
+    <div class="fbar__end">
+      <span class="fbar__count" id="result-count" aria-live="polite">—</span>
+      <button type="button" class="ps-btn ps-btn--tertiary" id="reset" hidden>Reset filters</button>
+    </div>
+  </div>
+</div>
 
-    <div class="map-wrap">
-      <div class="map" id="map"></div>
-      <div class="map-loading" id="map-loading">Indexing incidents…</div>
-      <div class="map-legend">
-        <div class="map-legend__title">Incident density</div>
-        <div class="map-legend__gradient"></div>
-        <div class="map-legend__scale">
-          <span>Lower</span>
-          <span>Higher</span>
-        </div>
-        <div class="map-legend__items" id="legend-perps"></div>
+<main class="page" id="main">
+  <div class="stats" id="stats" aria-label="Summary for the current filters">
+    <div class="ps-stat"><div class="ps-stat__label">Recorded incidents</div><div class="ps-stat__value" data-stat="incidents">—</div><div class="ps-stat__sub" data-stat-sub="incidents">&nbsp;</div></div>
+    <div class="ps-stat"><div class="ps-stat__label">Reported fatalities</div><div class="ps-stat__value" data-stat="fatalities">—</div><div class="ps-stat__sub" data-stat-sub="fatalities">&nbsp;</div></div>
+    <div class="ps-stat"><div class="ps-stat__label">Localities affected</div><div class="ps-stat__value" data-stat="localities">—</div><div class="ps-stat__sub" data-stat-sub="localities">&nbsp;</div></div>
+    <div class="ps-stat"><div class="ps-stat__label">Attributed to settlers</div><div class="ps-stat__value" data-stat="settlers">—</div><div class="ps-stat__sub" data-stat-sub="settlers">&nbsp;</div></div>
+  </div>
+
+  <!-- MAP + RECORDS -->
+  <section class="ps-panel map-panel" aria-labelledby="map-title">
+    <div class="ps-panel__head">
+      <div class="ps-panel__titles">
+        <h2 class="ps-panel__title" id="map-title">Recorded incidents by location</h2>
+        <span class="ps-panel__meta" id="map-meta">&nbsp;</span>
+      </div>
+      <div class="ps-seg" id="map-mode" role="group" aria-label="Map display">
+        <button type="button" class="ps-seg__btn is-active" data-mode="density" aria-pressed="true">Density</button>
+        <button type="button" class="ps-seg__btn" data-mode="points" aria-pressed="false">Points</button>
       </div>
     </div>
 
-    <section class="panel">
-      <div class="panel__header">
-        <h2 class="panel__title">Monthly trend</h2>
-        <span class="panel__sub" id="trend-sub">Filtered events · West Bank baseline</span>
+    <div class="map-panel__body">
+      <div class="map-area">
+        <div id="map" class="map" role="region" aria-label="Map of recorded incidents. The records list beside it gives the same information as text."></div>
+        <div class="map-legend" id="map-legend" aria-hidden="true"></div>
+        <div class="map-msg" id="map-msg">Loading records</div>
       </div>
-      <div class="chart-wrap"><canvas id="trend-chart"></canvas></div>
-    </section>
 
-    <section class="panel">
-      <div class="panel__header">
-        <h2 class="panel__title">Hotspots</h2>
-        <span class="panel__sub">Most-affected governorates and localities</span>
-      </div>
-      <div class="top-list">
-        <div class="top-list__col">
-          <h3>Top governorates</h3>
-          <div id="top-govs"></div>
+      <section class="records" id="records" aria-labelledby="records-title" tabindex="-1">
+        <div class="records__head">
+          <div class="records__titles">
+            <h3 class="records__title" id="records-title">Records</h3>
+            <span class="ps-panel__meta" id="records-meta">&nbsp;</span>
+          </div>
+          <div class="records__controls">
+            <label class="ps-toggle-row">
+              <input type="checkbox" class="ps-toggle" id="in-view" checked>
+              <span>Only records in map view</span>
+            </label>
+            <label class="visually-hidden" for="sort">Sort records</label>
+            <select id="sort" class="ps-select ps-select--compact">
+              <option value="new">Newest first</option>
+              <option value="old">Oldest first</option>
+              <option value="fatal">Most fatalities</option>
+            </select>
+          </div>
         </div>
-        <div class="top-list__col">
-          <h3>Top localities</h3>
-          <div id="top-locs"></div>
+        <ol class="records__list" id="records-list"></ol>
+        <div class="records__more">
+          <button type="button" class="ps-btn ps-btn--secondary" id="records-more" hidden>Show 50 more</button>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
+  </section>
 
-    <section class="methodology">
-      <div>
-        <div class="methodology__heading">Methodology</div>
-        <div class="methodology__heading-sub">How to read this map</div>
+  <!-- TREND -->
+  <section class="ps-panel" aria-labelledby="trend-title">
+    <div class="ps-panel__head">
+      <div class="ps-panel__titles">
+        <h2 class="ps-panel__title" id="trend-title">Recorded incidents per month</h2>
+        <span class="ps-panel__meta" id="trend-meta">&nbsp;</span>
       </div>
-      <div class="methodology__body">
-        <p>This tracker aggregates <strong>incident-level records</strong> from independent monitoring datasets covering settler violence (along with Israeli military collaboration) directed at Palestinian civilians in the West Bank, including East Jerusalem.</p>
-        <p>Gaps and undercount are real. Many incidents — particularly in remote herding communities and during periods of communication blackout — are never documented. The numbers here are a <strong>floor, not a ceiling</strong>.</p>
-        <div class="methodology__sources" id="sources-list"></div>
+      <ul class="legend" id="trend-legend"></ul>
+    </div>
+    <div class="trend" id="trend">
+      <svg class="trend__svg" id="trend-svg" role="img" aria-labelledby="trend-desc"><desc id="trend-desc">Monthly recorded incidents.</desc></svg>
+      <div class="trend__tip" id="trend-tip" hidden></div>
+    </div>
+    <p class="trend__note">Bars outside the selected period are faded. Click a month or drag across several to change the period. A month with few or no records is not evidence that nothing happened, and the most recent weeks are usually incomplete because sources publish with a delay.</p>
+    <details class="table-view" id="trend-table-wrap">
+      <summary>Show monthly counts as a table</summary>
+      <div class="table-view__scroll" id="trend-table"></div>
+    </details>
+  </section>
+
+  <!-- BREAKDOWN -->
+  <section class="ps-panel" aria-labelledby="breakdown-title">
+    <div class="ps-panel__head">
+      <div class="ps-panel__titles">
+        <h2 class="ps-panel__title" id="breakdown-title">Who and where</h2>
+        <span class="ps-panel__meta" id="breakdown-meta">&nbsp;</span>
       </div>
-    </section>
-  </div>
+    </div>
+    <div class="breakdown">
+      <div class="breakdown__col">
+        <h3 class="label">By perpetrator</h3>
+        <div class="toplist" id="bd-perp"></div>
+      </div>
+      <div class="breakdown__col">
+        <h3 class="label">By governorate</h3>
+        <div class="toplist" id="bd-gov"></div>
+      </div>
+      <div class="breakdown__col">
+        <h3 class="label">Most-affected localities</h3>
+        <div class="toplist" id="bd-loc"></div>
+      </div>
+    </div>
+    <p class="hint breakdown__hint">Select a perpetrator or governorate to filter to it. Select a locality to move the map there.</p>
+  </section>
+
+  <!-- METHODOLOGY -->
+  <section class="ps-panel methodology" id="methodology" aria-labelledby="method-title">
+    <div class="methodology__aside">
+      <h2 class="ps-panel__title" id="method-title">Methodology and sources</h2>
+      <span class="ps-panel__meta">How to read these numbers</span>
+    </div>
+    <div class="methodology__body">
+      <p>This tracker aggregates incident-level records from independent monitoring datasets covering violence by Israeli settlers, military and police directed at Palestinian civilians in the West Bank, including East Jerusalem.</p>
+
+      <h3>What is counted</h3>
+      <p>Each record is one event as coded by its source. From ACLED, the tracker keeps West Bank events since January 2016 in which the first actor is the Israeli military, Israeli police, settlers (including settlement emergency squads), Israeli private security or an unidentified Israeli armed group, and the second actor is Palestinian civilians. Protests, events involving Palestinian armed groups and incidents between Palestinians are excluded. Records are deduplicated on date, location, actor and the opening of the description.</p>
+
+      <h3>Masafer Yatta layer</h3>
+      <p>Field documentation for communities in Masafer Yatta, in the South Hebron Hills, adds records that list each violation type documented. This layer is updated by hand when the documentation project publishes new data, so it can lag behind ACLED. <span id="method-my"></span></p>
+
+      <h3>Locations</h3>
+      <p>Coordinates are as recorded by each source. Many records are placed at the centre of the nearest village or town, so a point shows where an incident was recorded rather than its exact position.</p>
+
+      <h3>Fatalities</h3>
+      <p>Fatality figures are the number of people the source reports killed in each recorded event. They cover only the events in this dataset, so they are not a complete count of Palestinians killed in the West Bank.</p>
+
+      <h3>Limits</h3>
+      <p>Gaps and undercount are real. Many incidents, particularly in remote herding communities and during communication blackouts, are never documented. Sources publish with a delay, so the most recent weeks are usually incomplete. The numbers here are a <strong>floor, not a ceiling</strong>.</p>
+
+      <h3>Updates</h3>
+      <p id="method-updates">The dataset is re-indexed from ACLED every day at 06:00 UTC.</p>
+
+      <div class="methodology__sources">
+        <span class="label">Sources</span>
+        <ul id="sources-list"></ul>
+        <p>ACLED data is used under ACLED’s <a href="https://acleddata.com/terms-of-use/" target="_blank" rel="noopener">Terms of Use and Attribution Policy</a>. The tracker shows a filtered, reformatted subset; it is not a redistribution of ACLED’s dataset.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>Published by <a href="https://palshield.org" target="_blank" rel="noopener">PALSHIELD</a></span>
+    <span>Base map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span>
+    <span>Incident data: ACLED · Masafer Yatta field documentation</span>
+  </footer>
 </main>
 
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
-<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-
-<script>
-'use strict';
-
-/* ─────────────────────────────────────────────────────────────
-   STATE
-   ───────────────────────────────────────────────────────────── */
-const STATE = {
-  data: null,
-  filtered: [],
-  govIndex: null,            // Map<governorate name, index> built at load
-  filters: {
-    yearFrom: 2016,
-    yearTo:   2026,
-    perps:    new Set(),     // populated from data in init()
-    govs:     new Set(),     // populated from data in init()
-    sources:  new Set(),     // populated from data in init()
-    fatalOnly: false,
-  },
-  mapMode: 'heat',
-};
-
-// Single source of truth for perpetrator colours (legend + markers).
-const PERP_COLORS = ['#E05050','#E8A040','#5B9BD5','#9B6FD0','#8A8A8A'];
-
-let map, heatLayer, clusterLayer, trendChart;
-
-// Debounced filter apply — used by the continuous year slider so dragging
-// doesn't trigger a full map+chart+stats rebuild on every pixel.
-let _filterTimer = null;
-function applyFiltersDebounced(delay = 120) {
-  clearTimeout(_filterTimer);
-  _filterTimer = setTimeout(applyFilters, delay);
-}
-
-/* ─────────────────────────────────────────────────────────────
-   DATA LOAD
-   ───────────────────────────────────────────────────────────── */
-async function init() {
-  try {
-    const res = await fetch('incidents.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    STATE.data = await res.json();
-
-    // Normalize once at load:
-    //  • _y  = integer year (avoids parseInt(slice) on every filter pass)
-    //  • _gi = governorate index (avoids O(n) indexOf on every filter pass)
-    const govIndex = new Map(STATE.data.governorates.map((name, i) => [name, i]));
-    STATE.govIndex = govIndex;
-    STATE.data.incidents.forEach(r => {
-      r._y  = parseInt(r.d.slice(0, 4), 10);
-      r._gi = govIndex.has(r.g) ? govIndex.get(r.g) : -1;
-    });
-
-    // Derive every filter set from the data itself, so adding a perpetrator,
-    // governorate, or source can never silently desync the checkboxes (all
-    // rendered checked) from the active filter (previously hardcoded indices).
-    STATE.filters.govs    = new Set(STATE.data.governorates.map((_, i) => i));
-    STATE.filters.perps   = new Set(STATE.data.perpetrators.map((_, i) => i));
-    STATE.filters.sources = new Set(STATE.data.sources.map((_, i) => i));
-
-    // Freshness signal.
-    document.getElementById('updated-label').textContent =
-      `Last indexed · ${STATE.data.generated}`;
-    const gen = new Date(STATE.data.generated);
-    if (!isNaN(gen) && (Date.now() - gen.getTime()) / 86400000 > 3) {
-      const live = document.querySelector('.embed-bar__live');
-      if (live) live.classList.add('is-stale');
-      document.getElementById('updated-label').textContent =
-        `Data may be stale · last indexed ${STATE.data.generated}`;
-    }
-
-    buildFilters();
-    buildLegend();
-    buildSourcesList();
-    initMap();
-    initChart();
-    applyFilters();
-
-    document.getElementById('map-loading').classList.add('is-hidden');
-  } catch (err) {
-    console.error(err);
-    document.body.insertAdjacentHTML('afterbegin',
-      `<div class="error-state">Could not load <code>incidents.json</code>. Make sure the file is deployed in the same directory as this page. (${escapeHtml(err.message)})</div>`);
-    const ml = document.getElementById('map-loading');
-    if (ml) ml.textContent = 'Data unavailable';
-  }
-}
-
-/* ─────────────────────────────────────────────────────────────
-   FILTERS UI
-   ───────────────────────────────────────────────────────────── */
-function buildFilters() {
-  const d = STATE.data;
-
-  // Year range
-  const yfMin = parseInt(d.date_range.start.slice(0, 4));
-  const yfMax = parseInt(d.date_range.end.slice(0, 4));
-  const yFrom = document.getElementById('year-from');
-  const yTo = document.getElementById('year-to');
-  yFrom.min = yfMin; yFrom.max = yfMax; yFrom.value = yfMin;
-  yTo.min   = yfMin; yTo.max   = yfMax; yTo.value   = yfMax;
-  STATE.filters.yearFrom = yfMin;
-  STATE.filters.yearTo   = yfMax;
-
-  const updateYearRange = (e) => {
-    let lo = parseInt(yFrom.value), hi = parseInt(yTo.value);
-    if (lo > hi) {
-      if (e && e.target && e.target.id === 'year-from') {
-        hi = lo; yTo.value = hi;
-      } else {
-        lo = hi; yFrom.value = lo;
-      }
-    }
-    STATE.filters.yearFrom = lo;
-    STATE.filters.yearTo   = hi;
-    document.getElementById('year-from-label').textContent = lo;
-    document.getElementById('year-to-label').textContent   = hi;
-    updateYearTrack();
-    applyFiltersDebounced();
-  };
-  yFrom.addEventListener('input', updateYearRange);
-  yTo.addEventListener('input', updateYearRange);
-
-  const updateYearTrack = () => {
-    const span = yfMax - yfMin;
-    const lo = ((STATE.filters.yearFrom - yfMin) / span) * 100;
-    const hi = ((STATE.filters.yearTo   - yfMin) / span) * 100;
-    const track = document.getElementById('year-track-active');
-    track.style.left  = lo + '%';
-    track.style.width = (hi - lo) + '%';
-  };
-  document.getElementById('year-from-label').textContent = yfMin;
-  document.getElementById('year-to-label').textContent   = yfMax;
-  updateYearTrack();
-
-  // Perpetrators
-  const perpEl = document.getElementById('filter-perp');
-  d.perpetrators.forEach((name, i) => {
-    const item = document.createElement('label');
-    item.className = 'checklist__item';
-    item.innerHTML = `
-      <input type="checkbox" checked data-perp="${i}">
-      <span>${name}</span>
-      <span class="checklist__count" id="count-perp-${i}">—</span>`;
-    item.querySelector('input').addEventListener('change', e => {
-      if (e.target.checked) STATE.filters.perps.add(i);
-      else STATE.filters.perps.delete(i);
-      applyFilters();
-    });
-    perpEl.appendChild(item);
-  });
-
-  // Governorates
-  const govEl = document.getElementById('filter-gov');
-  d.governorates.forEach((name, i) => {
-    const item = document.createElement('label');
-    item.className = 'checklist__item';
-    item.innerHTML = `
-      <input type="checkbox" checked data-gov="${i}">
-      <span>${name}</span>
-      <span class="checklist__count" id="count-gov-${i}">—</span>`;
-    item.querySelector('input').addEventListener('change', e => {
-      if (e.target.checked) STATE.filters.govs.add(i);
-      else STATE.filters.govs.delete(i);
-      applyFilters();
-    });
-    govEl.appendChild(item);
-  });
-
-  // Sources
-  const srcEl = document.getElementById('filter-source');
-  d.sources.forEach((s, i) => {
-    const item = document.createElement('label');
-    item.className = 'checklist__item';
-    item.innerHTML = `
-      <input type="checkbox" checked data-src="${i}">
-      <span>${s.code}</span>
-      <span class="checklist__count" id="count-src-${i}">—</span>`;
-    item.querySelector('input').addEventListener('change', e => {
-      if (e.target.checked) STATE.filters.sources.add(i);
-      else STATE.filters.sources.delete(i);
-      applyFilters();
-    });
-    srcEl.appendChild(item);
-  });
-
-  // Fatal-only
-  document.getElementById('filter-fatal').addEventListener('change', e => {
-    STATE.filters.fatalOnly = e.target.checked;
-    applyFilters();
-  });
-
-  // Reset
-  document.getElementById('reset-filters').addEventListener('click', () => {
-    yFrom.value = yfMin; yTo.value = yfMax;
-    STATE.filters.yearFrom = yfMin; STATE.filters.yearTo = yfMax;
-    document.getElementById('year-from-label').textContent = yfMin;
-    document.getElementById('year-to-label').textContent   = yfMax;
-    updateYearTrack();
-    STATE.filters.perps   = new Set(d.perpetrators.map((_, i) => i));
-    STATE.filters.govs    = new Set(d.governorates.map((_, i) => i));
-    STATE.filters.sources = new Set(d.sources.map((_, i) => i));
-    STATE.filters.fatalOnly = false;
-    document.querySelectorAll('.checklist__item input').forEach(c => c.checked = true);
-    document.getElementById('filter-fatal').checked = false;
-    applyFilters();
-  });
-
-  // Map mode toggle
-  document.querySelectorAll('.layer-toggle button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.layer-toggle button').forEach(b => b.classList.remove('is-active'));
-      btn.classList.add('is-active');
-      STATE.mapMode = btn.dataset.mode;
-      renderMap();
-    });
-  });
-}
-
-function buildLegend() {
-  const el = document.getElementById('legend-perps');
-  STATE.data.perpetrators.forEach((name, i) => {
-    el.insertAdjacentHTML('beforeend',
-      `<div class="map-legend__item">
-         <span class="map-legend__dot" style="background:${PERP_COLORS[i] || '#8A8A8A'}"></span>
-         <span>${name}</span>
-       </div>`);
-  });
-}
-
-function buildSourcesList() {
-  const el = document.getElementById('sources-list');
-  el.innerHTML = '<strong>Sources:</strong> ' + STATE.data.sources.map(s =>
-    s.url ? `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>` : s.name
-  ).join(' · ');
-}
-
-/* ─────────────────────────────────────────────────────────────
-   MAP
-   ───────────────────────────────────────────────────────────── */
-function initMap() {
-  map = L.map('map', {
-    center: [31.95, 35.20],
-    zoom: 9,
-    minZoom: 8,
-    maxZoom: 16,
-    zoomControl: true,
-    attributionControl: true,
-    preferCanvas: true,
-  });
-
-  // CARTO's keyless basemap endpoints now return "API KEY REQUIRED" tiles.
-  // OSM standard tiles need no key; the dark look comes from a CSS filter
-  // (class `basemap-dark`). Labels are baked into the OSM tiles.
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19,
-    className: 'basemap-dark',
-  }).addTo(map);
-}
-
-function renderMap() {
-  if (heatLayer)    map.removeLayer(heatLayer);
-  if (clusterLayer) map.removeLayer(clusterLayer);
-
-  if (STATE.mapMode === 'heat') {
-    const points = STATE.filtered.map(r => [r.lat, r.lng, 1 + r.f * 1.5]);
-    heatLayer = L.heatLayer(points, {
-      radius: 18, blur: 22, maxZoom: 12, max: 6,
-      minOpacity: 0.32,
-      gradient: { 0.2:'#FFEDA0', 0.4:'#FED976', 0.55:'#FEB24C',
-                  0.7:'#FD8D3C', 0.85:'#FC4E2A', 1.0:'#B61E12' },
-    }).addTo(map);
-  } else {
-    clusterLayer = L.markerClusterGroup({
-      chunkedLoading: true,
-      maxClusterRadius: 45,
-      spiderfyOnMaxZoom: true,
-    });
-    STATE.filtered.forEach(r => {
-      const color = r.f > 0 ? '#FF3333' : (PERP_COLORS[r.p] || '#8A8A8A');
-      const radius = r.f > 0 ? 6 + Math.min(r.f, 4) : 4;
-      const marker = L.circleMarker([r.lat, r.lng], {
-        radius, color: '#fff', weight: 1.2,
-        fillColor: color, fillOpacity: 0.85,
-      });
-      marker.bindPopup(() => popupHtml(r), { maxWidth: 360, minWidth: 280 });
-      clusterLayer.addLayer(marker);
-    });
-    map.addLayer(clusterLayer);
-  }
-}
-
-function popupHtml(r) {
-  const perp = STATE.data.perpetrators[r.p];
-  const src  = STATE.data.sources[r.s].code;
-  // Parse at local noon so a YYYY-MM-DD date is not shifted back a day by the
-  // UTC-midnight -> local-time conversion (e.g. Jan 15 showing as Jan 14).
-  const fmtDate = new Date(r.d + 'T12:00:00').toLocaleDateString('en-GB',
-    { year: 'numeric', month: 'short', day: 'numeric' });
-
-  let violations = '';
-  if (r.vt && r.vt.length) {
-    violations = `<div class="incident-popup__violations">
-      <strong>Violation types documented</strong>
-      <ul>${r.vt.map(i => `<li>${STATE.data.violation_types[i]}</li>`).join('')}</ul>
-    </div>`;
-  }
-
-  return `
-    <div class="incident-popup">
-      <div class="incident-popup__date">${fmtDate}</div>
-      <h3 class="incident-popup__title">${escapeHtml(r.l)}</h3>
-      <div class="incident-popup__meta">
-        <span class="tag tag--perp-${r.p}">${perp}</span>
-        ${r.f > 0 ? `<span class="tag tag--fatal">${r.f} killed</span>` : ''}
-        <span class="tag">${r.g}</span>
-        <span class="tag tag--source">${src}</span>
-      </div>
-      ${r.n ? `<p class="incident-popup__notes">${escapeHtml(r.n)}</p>` : ''}
-      ${violations}
-    </div>`;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c =>
-    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-/* ─────────────────────────────────────────────────────────────
-   FILTERING
-   ───────────────────────────────────────────────────────────── */
-function applyFilters() {
-  const f = STATE.filters;
-
-  STATE.filtered = STATE.data.incidents.filter(r => {
-    if (r._y < f.yearFrom || r._y > f.yearTo) return false;
-    if (!f.perps.has(r.p)) return false;
-    if (!f.sources.has(r.s)) return false;
-    if (r._gi === -1 || !f.govs.has(r._gi)) return false;
-    if (f.fatalOnly && r.f === 0) return false;
-    return true;
-  });
-
-  updateCounts();
-  renderMap();
-  renderStats();
-  renderTrend();
-  renderTopLists();
-}
-
-// Faceted counts in a SINGLE pass. Each facet's count reflects every OTHER
-// active filter but ignores its own dimension (so toggling one perpetrator
-// shows how many records each perpetrator would contribute). Year and the
-// fatal-only toggle apply across all facets, so we short-circuit on them.
-function updateCounts() {
-  const f = STATE.filters;
-  const perpCounts = new Array(STATE.data.perpetrators.length).fill(0);
-  const govCounts  = new Array(STATE.data.governorates.length).fill(0);
-  const srcCounts  = new Array(STATE.data.sources.length).fill(0);
-
-  for (const r of STATE.data.incidents) {
-    if (r._y < f.yearFrom || r._y > f.yearTo) continue;
-    if (f.fatalOnly && r.f === 0) continue;
-
-    const passPerp   = f.perps.has(r.p);
-    const passSource = f.sources.has(r.s);
-    const passGov    = r._gi !== -1 && f.govs.has(r._gi);
-
-    if (passSource && passGov) perpCounts[r.p]++;                 // ignores perp filter
-    if (r._gi !== -1 && passPerp && passSource) govCounts[r._gi]++; // ignores gov filter
-    if (passPerp && passGov) srcCounts[r.s]++;                    // ignores source filter
-  }
-
-  perpCounts.forEach((n, i) => {
-    const el = document.getElementById('count-perp-' + i);
-    if (el) el.textContent = n.toLocaleString();
-  });
-  govCounts.forEach((n, i) => {
-    const el = document.getElementById('count-gov-' + i);
-    if (el) el.textContent = n.toLocaleString();
-  });
-  srcCounts.forEach((n, i) => {
-    const el = document.getElementById('count-src-' + i);
-    if (el) el.textContent = n.toLocaleString();
-  });
-}
-
-/* ─────────────────────────────────────────────────────────────
-   STATS
-   ───────────────────────────────────────────────────────────── */
-
-function renderStats() {
-  const rows = STATE.filtered;
-  const total = rows.length;
-  const fatalities = rows.reduce((a, r) => a + r.f, 0);
-  const fatalIncidents = rows.filter(r => r.f > 0).length;
-
-  const byGov = {};
-  rows.forEach(r => { byGov[r.g] = (byGov[r.g] || 0) + 1; });
-  const topGov = Object.entries(byGov).sort((a, b) => b[1] - a[1])[0];
-
-  const byPerp = {};
-  rows.forEach(r => { byPerp[r.p] = (byPerp[r.p] || 0) + 1; });
-  const topPerpEntry = Object.entries(byPerp).sort((a, b) => b[1] - a[1])[0];
-  const topPerp = topPerpEntry
-    ? `${STATE.data.perpetrators[topPerpEntry[0]]} (${topPerpEntry[1].toLocaleString()})`
-    : '—';
-
-  const yearSpan = STATE.filters.yearTo - STATE.filters.yearFrom + 1;
-  const perYear = yearSpan > 0 ? Math.round(total / yearSpan) : 0;
-
-  document.getElementById('stats-panel').innerHTML = `
-    <div class="stat">
-      <div class="stat__label">Filtered incidents</div>
-      <div class="stat__value">${total.toLocaleString()}</div>
-      <div class="stat__sub">${perYear.toLocaleString()} / year average in range</div>
-    </div>
-    <div class="stat">
-      <div class="stat__label">Fatalities in filter</div>
-      <div class="stat__value">${fatalities.toLocaleString()}</div>
-      <div class="stat__sub">${fatalIncidents.toLocaleString()} fatal incidents</div>
-    </div>
-    <div class="stat">
-      <div class="stat__label">Most-affected governorate</div>
-      <div class="stat__value">${topGov ? topGov[0] : '—'}</div>
-      <div class="stat__sub">${topGov ? topGov[1].toLocaleString() + ' incidents' : 'No data in filter'}</div>
-    </div>
-    <div class="stat">
-      <div class="stat__label">Dominant perpetrator</div>
-      <div class="stat__value" style="font-size:20px">${topPerp}</div>
-      <div class="stat__sub">By incident count in filter</div>
-    </div>`;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   TREND CHART
-   ───────────────────────────────────────────────────────────── */
-function initChart() {
-  const ctx = document.getElementById('trend-chart').getContext('2d');
-  trendChart = new Chart(ctx, {
-    type: 'bar',
-    data: { labels: [], datasets: [] },
-    options: {
-      maintainAspectRatio: false,
-      responsive: true,
-      interaction: { intersect: false, mode: 'index' },
-      plugins: {
-        legend: {
-          position: 'top', align: 'end',
-          labels: { font: { family: 'JetBrains Mono', size: 10 },
-                    color: '#8F9A86', boxWidth: 12, boxHeight: 4, padding: 14 },
-        },
-        tooltip: {
-          backgroundColor: '#1A2014',
-          titleFont: { family: 'JetBrains Mono', size: 11 },
-          bodyFont: { family: 'Public Sans', size: 12 },
-          titleColor: '#B01868',
-          bodyColor: '#EEE9E0',
-          padding: 10, borderColor: '#66023C', borderWidth: 1,
-        },
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: {
-            font: { family: 'JetBrains Mono', size: 10 },
-            color: '#596153', maxRotation: 0, autoSkipPadding: 24,
-          },
-          border: { color: '#232C1E' },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: '#1C2318', drawBorder: false },
-          ticks: { font: { family: 'JetBrains Mono', size: 10 }, color: '#596153' },
-          border: { color: '#232C1E' },
-        },
-      },
-    },
-  });
-}
-
-function renderTrend() {
-  // Aggregate filtered incidents by month
-  const byMonth = {};
-  STATE.filtered.forEach(r => {
-    const ym = r.d.slice(0, 7);
-    byMonth[ym] = (byMonth[ym] || 0) + 1;
-  });
-
-  // Build full month range across filter window
-  const lo = STATE.filters.yearFrom, hi = STATE.filters.yearTo;
-  const labels = [];
-  const filteredCounts = [];
-  for (let y = lo; y <= hi; y++) {
-    for (let m = 1; m <= 12; m++) {
-      const ym = `${y}-${String(m).padStart(2, '0')}`;
-      labels.push(ym);
-      filteredCounts.push(byMonth[ym] || 0);
-    }
-  }
-
-  trendChart.data.labels = labels;
-  trendChart.data.datasets = [{
-    label: 'Filtered incidents',
-    data: filteredCounts,
-    backgroundColor: 'rgba(102,2,60,0.80)',
-    borderColor: 'rgba(176,24,104,0.9)',
-    borderWidth: 0,
-    barPercentage: 0.95,
-    categoryPercentage: 0.95,
-  }];
-  trendChart.update('none');
-
-  document.getElementById('trend-sub').textContent =
-    `${lo}–${hi} · ${STATE.filtered.length.toLocaleString()} incidents in filter`;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   TOP LOCATIONS
-   ───────────────────────────────────────────────────────────── */
-function renderTopLists() {
-  const rows = STATE.filtered;
-  const byGov = {}, byLoc = {};
-  rows.forEach(r => {
-    byGov[r.g] = (byGov[r.g] || 0) + 1;
-    byLoc[r.l] = (byLoc[r.l] || 0) + 1;
-  });
-
-  const govEl = document.getElementById('top-govs');
-  const locEl = document.getElementById('top-locs');
-
-  const renderRows = (entries, el) => {
-    if (entries.length === 0) {
-      el.innerHTML = '<div class="no-data">No data in current filter</div>';
-      return;
-    }
-    const max = entries[0][1];
-    el.innerHTML = entries.map(([name, n]) => `
-      <div class="top-list__row">
-        <span>${escapeHtml(name)}</span>
-        <span class="top-list__row__bar">
-          <span class="top-list__row__bar__fill" style="width:${(n / max) * 100}%"></span>
-        </span>
-        <span class="top-list__row__count">${n.toLocaleString()}</span>
-      </div>`).join('');
-  };
-
-  renderRows(Object.entries(byGov).sort((a, b) => b[1] - a[1]).slice(0, 8), govEl);
-  renderRows(Object.entries(byLoc).sort((a, b) => b[1] - a[1]).slice(0, 8), locEl);
-}
-
-/* ─────────────────────────────────────────────────────────────
-   GO
-   ───────────────────────────────────────────────────────────── */
-init();
-</script>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/leaflet.heat/leaflet-heat.js"></script>
+<script src="vendor/leaflet.markercluster/leaflet.markercluster.js"></script>
+<script src="assets/app.js?v=3"></script>
 </body>
 </html>

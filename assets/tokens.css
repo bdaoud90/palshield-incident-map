@@ -1,0 +1,157 @@
+/* PALSHIELD Design System — generated from tokens.json */
+:root, [data-theme="default"] {
+  --color-tyrian-purple: #66023c; /* The brand accent. CTA fills, selected states, key rules, the mark. 5-10% of a layout, never a page fill. White on it reads 12.8:1. */
+  --color-obsidian: #0b0d10; /* Primary dark background, and the ink text-primary points at on light surfaces. */
+  --color-charcoal: #111318; /* Secondary dark surface — cards and nav in campaign dark mode (surface-card-dark). */
+  --color-slate: #1a1f25; /* Elevated dark surface — a raised section inside a dark page (surface-elevated-dark). */
+  --color-steel: #2a2f36; /* Borders, dividers and inactive control outlines on dark (border-dark); also border-strong on light, where it reads 13.5:1 on surface-card. */
+  --color-muted-gray: #8a9099; /* Secondary text, metadata, timestamps (text-secondary). Carried from the source and kept exact: 3.2:1 on surface-card, 3.0:1 on surface-page, below the 4.5:1 floor — short labels only, never paragraphs. */
+  --color-light-gray: #c2c6cc; /* Light borders and disabled state (border-default), and secondary text on dark (text-on-dark-secondary, 11.3:1 on surface-page-dark). As a border on surface-card it reads 1.7:1 — source value, kept exact. */
+  --color-off-white: #f7f7f8; /* Default light page background (surface-page) — reports, forms, donor pages. */
+  --color-white: #ffffff; /* Card surfaces on light (surface-card); text and marks on dark surfaces and on the purple fill. */
+  --color-purple-light: #8c0f54; /* Hover step on the purple ramp (accent-hover). Lifted from the shipped incident tracker, not invented. */
+  --color-purple-bright: #b01868; /* The purple for dark surfaces and the focus ring (accent-on-dark, focus-ring). 6.6:1 on surface-card but 2.9:1 on surface-page-dark — below the 3:1 floor there; source value, kept exact. */
+  --color-purple-deep: #4c0230; /* Pressed / active step on the purple ramp (accent-active). */
+  --color-alert: #c03535; /* The system's only status hue: error text and borders, fatal badges. 5.5:1 on surface-card. There is deliberately no success green or warning amber. */
+  --color-alert-soft: #e04848; /* Lighter alert tint — Alert copy on its own tinted ground, and alert text on dark. 3.4:1 on Alert's error ground, below 4.5:1 for that 13px copy; source value, kept exact. */
+  --surface-page: var(--color-off-white); /* Institutional light page background. Pairs with text-primary (18.2:1). */
+  --surface-card: var(--color-white); /* Card, panel and input fill on surface-page. Pairs with text-primary (19.5:1). */
+  --surface-sunken: #ececee; /* Recessed ground behind cards — grouped tiles, hovered segmented-control segments. */
+  --text-primary: var(--color-obsidian); /* Body copy and headings on surface-page (18.2:1) and surface-card (19.5:1). */
+  --text-secondary: #5e6262; /* Metadata, captions and facet counts on surface-page (3.0:1) and surface-card (3.2:1). Below the 4.5:1 floor — source value, kept exact; do not set body copy in it. */
+  --border-default: var(--color-light-gray); /* The 1px card, panel and input border on light surfaces. 1.7:1 on surface-card — source value, kept exact. */
+  --border-strong: var(--color-steel); /* Heavier 1px outline on light: secondary buttons, checkbox and toggle edges. 13.5:1 on surface-card. */
+  --surface-page-dark: var(--color-obsidian); /* Campaign dark page background — heroes, Olive Harvest, event material, strong CTAs. */
+  --surface-card-dark: var(--color-charcoal); /* Card and panel fill on surface-page-dark. */
+  --surface-elevated-dark: var(--color-slate); /* A raised section one step above surface-card-dark inside a dark page. */
+  --text-on-dark: var(--color-white); /* Body copy and headings on surface-page-dark (19.5:1) and surface-card-dark (18.6:1). */
+  --text-on-dark-secondary: var(--color-light-gray); /* Secondary text and captions on surface-page-dark (11.3:1) and surface-card-dark (10.8:1). */
+  --border-dark: var(--color-steel); /* The 1px border and divider on dark surfaces. */
+  --accent: var(--color-tyrian-purple); /* The accent in use: primary button fill, links, selected rules. White on it reads 12.8:1; the fill itself is 1.5:1 against surface-page-dark, so give a primary button on obsidian its own spacing rather than relying on edge contrast. */
+  --accent-hover: var(--color-purple-light); /* Hover for accent on light surfaces — one step along the ramp. Never a hue change, never a scale or bounce. */
+  --accent-active: var(--color-purple-deep); /* Pressed state for accent — one step further down the same ramp. No shrink on press. */
+  --accent-on-dark: #e82e95; /* The accent on surface-page-dark and surface-card-dark — hero eyebrows, hovered borders. 2.9:1 on obsidian; source value, kept exact, so keep it off small text there. */
+  --accent-dim: rgba(102,2,60,0.12); /* 12% purple wash on light — selected rows, grid overlays, the grounds under Badge tone=accent and Alert tone=info, and ::selection. */
+  --accent-dim-dark: rgba(176,24,104,0.16); /* 16% wash of color-purple-bright — the same selected and tinted grounds on dark surfaces. */
+  --focus-ring: var(--color-purple-bright); /* The 2px focus outline at 2px offset, set once on :focus-visible in bundle.css. 6.6:1 on surface-card, 2.9:1 on surface-page-dark — below the 3:1 floor there; source value, kept exact. */
+  --status-alert: var(--color-alert); /* Error borders and error text on light surfaces — form errors, fatal badges. */
+  --status-alert-soft: var(--color-alert-soft); /* Stale-data banners and alert text on tinted or dark grounds. */
+  --shadow-sm: 0 8px 24px rgba(11,13,16,0.08); /* Light mode only, and only for something floating above content — a popup, the map legend. Cards take a border instead. */
+  --shadow-dark: 0 8px 24px rgba(0,0,0,0.35); /* The same soft drop for an overlay sitting on a dark surface. */
+}
+:root {
+  --space-1: 4px; /* Tightest gap — icon to label, badge padding, stacked label lines. */
+  --space-2: 8px; /* Gaps between related controls; the base step of the scale. */
+  --space-3: 16px; /* Default gap inside a component, and padding on small tiles. */
+  --space-4: 24px; /* Panel and card padding, and the gap between cards. */
+  --space-5: 32px; /* Gap between component groups inside one section. */
+  --space-6: 48px; /* Vertical rhythm between sections on a page. */
+  --space-7: 64px; /* Hero and major section padding. */
+  --space-8: 96px; /* Large section break on long marketing pages. */
+  --space-9: 128px; /* The widest break — between major movements of a long page. */
+  --content-max-width: 1280px; /* Maximum content column on desktop; the 12-column grid sits inside it. */
+  --content-narrow-width: 720px; /* Long-form reading measure for report and narrative copy. */
+  --border-width: 1px; /* The system's only border weight. Separation comes from a border first, a shadow only when something floats. */
+  --radius-sm: 4px; /* Inputs, selects and small controls. */
+  --radius-md: 6px; /* Buttons. */
+  --radius-lg: 8px; /* Cards and panels — the largest radius in the system. */
+  --radius-pill: 999px; /* Tags and status pills only — the one place full rounding is allowed. */
+  --duration-fast: 120ms; /* Hover and check-state transitions on small controls. */
+  --duration-base: 200ms; /* Default: button and toggle colour and position transitions. */
+  --duration-slow: 320ms; /* The longest allowed — a fade or short vertical reveal on scroll. */
+  --ease-standard: cubic-bezier(.4,0,.2,1); /* Standard easing for every transition in the system. No overshoot. */
+  --weight-regular: 400; /* Body copy and long-form text. */
+  --weight-medium: 500; /* Mono data labels and map cluster counts. */
+  --weight-semibold: 600; /* Button labels, form labels, emphasis inside body copy. */
+  --weight-bold: 700; /* Headings h1-h6, panel titles and StatCard values. */
+  --weight-heavy: 800; /* Reserved for large display headlines set in the display family. */
+  --tracking-label: 0.14em; /* Uppercase mono eyebrows and section labels — the only place uppercase is allowed. */
+  --tracking-tight: -0.01em; /* Display headlines at text-2xl and above. */
+  --grid-columns-desktop: 12; /* Columns on desktop, inside content-max-width. */
+  --grid-columns-tablet: 6; /* Columns at tablet width. */
+  --grid-columns-mobile: 4; /* Columns at mobile width. */
+  --font-sans: 'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-display: 'Space Grotesk','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-arabic: 'Noto Sans Arabic','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-mono: 'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --text-text-xs: 400 12px/1.4 var(--font-sans); /* Captions, footnotes and mono data labels. Below the digital body floor — never running copy. */
+  --text-text-sm: 400 14px/1.5 var(--font-sans); /* Dense UI text — filter lists, table cells, card sub-lines. */
+  --text-text-base: 400 16px/1.6 var(--font-sans); /* Default body copy on web. Never set digital body below 15px. */
+  --text-text-md: 400 18px/1.6 var(--font-sans); /* Lead paragraphs and long-form report body, set to the content-narrow-width measure. */
+  --text-text-lg: 400 22px/1.4 var(--font-sans); /* Panel and card titles, at weight-bold. Sentence case. */
+  --text-text-xl: 400 28px/1.3 var(--font-sans); /* Section headings within a page. */
+  --text-text-2xl: 400 36px/1.2 var(--font-sans); /* Page headings. Apply tracking-tight from this size up. */
+  --text-text-3xl: 400 48px/1.1 var(--font-sans); /* Campaign headlines and report covers — the display family, one lead statement per asset. */
+  --text-text-4xl: 400 72px/1.04 var(--font-sans); /* The largest impact number or campaign statement, in the display family. One per asset. */
+  --text-body: 400 16px/1.6 var(--font-sans); /* From `body` in base.css: Inter 16/1.6, text-primary on surface-page. What every page inherits before any style is applied. */
+}
+.text-xs {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-sm {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-base {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-md {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-lg {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-xl {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 1.3;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-2xl {
+  font-family: var(--font-sans);
+  font-size: 36px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-3xl {
+  font-family: var(--font-sans);
+  font-size: 48px;
+  line-height: 1.1;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.text-4xl {
+  font-family: var(--font-sans);
+  font-size: 72px;
+  line-height: 1.04;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: 0;
+}
