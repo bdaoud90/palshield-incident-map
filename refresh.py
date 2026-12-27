@@ -29,6 +29,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -287,19 +288,58 @@ def clean_notes(n: str, limit: int = 220) -> str:
     return n[:limit].rsplit(" ", 1)[0] + "…"
 
 
-def get_access_token(email: str, password: str) -> str:
-    """OAuth password grant. Returns a 24h bearer token."""
-    resp = requests.post(TOKEN_URL, headers={
-        "Content-Type": "application/x-www-form-urlencoded",
-    }, data={
-        "username":   email,
-        "password":   password,
-        "grant_type": "password",
-        "client_id":  "acled",
-        "scope":      "authenticated",
-    }, timeout=30)
-    resp.raise_for_status()
-    return resp.json()["access_token"]
+LOGIN_ATTEMPTS = 4      # waits of 15, 30 and 60 s between them
+
+
+def _describe(resp: requests.Response) -> str:
+    """Status, content type and size only: Actions logs on this repo are public."""
+    ctype = resp.headers.get("Content-Type", "no content type").split(";")[0]
+    return f"HTTP {resp.status_code}, {ctype}, {len(resp.content)} bytes"
+
+
+def get_access_token(email: str, password: str, attempts: int = LOGIN_ATTEMPTS) -> str:
+    """OAuth password grant. Returns a 24h bearer token.
+
+    ACLED's token endpoint sometimes answers 2xx with an empty or HTML body
+    instead of a token (runs on 2026-11-26 and 2026-12-20); a later attempt
+    gets through, so those answers, 5xx, 408/429 and network errors are
+    retried with backoff. Any other 4xx (e.g. wrong credentials) fails at once.
+    """
+    last = ""
+    for i in range(attempts):
+        try:
+            resp = requests.post(TOKEN_URL, headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+            }, data={
+                "username":   email,
+                "password":   password,
+                "grant_type": "password",
+                "client_id":  "acled",
+                "scope":      "authenticated",
+            }, timeout=30)
+        except requests.RequestException as e:
+            last = type(e).__name__
+        else:
+            if 400 <= resp.status_code < 500 and resp.status_code not in (408, 429):
+                try:
+                    code = resp.json().get("error", "")
+                except ValueError:
+                    code = ""
+                raise SystemExit(f"ACLED login refused ({_describe(resp)}{', ' + code if code else ''}). "
+                                 "Check the ACLED_EMAIL and ACLED_PASSWORD secrets.")
+            if resp.ok:
+                try:
+                    token = resp.json().get("access_token")
+                except ValueError:
+                    token = None
+                if token:
+                    return token
+            last = _describe(resp)
+        if i < attempts - 1:
+            wait = 15 * 2 ** i
+            print(f"  ! login attempt {i + 1} of {attempts} got no token ({last}); retrying in {wait}s", flush=True)
+            time.sleep(wait)
+    raise SystemExit(f"ACLED login failed after {attempts} attempts; last answer: {last}")
 
 
 def fetch_acled(token: str) -> list[dict]:
